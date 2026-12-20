@@ -583,5 +583,42 @@
       "below": 0
     }
   ],
-  "bakeIntoModel": true
+  "bakeIntoModel": true,
+  "margins": {
+    "width": 0.003,
+    "file": "likeness/deep-tree-echo.margins.json",
+    "exclude": [
+      "ArtMesh36",
+      "ArtMesh37",
+      "ArtMesh38",
+      "ArtMesh39",
+      "ArtMesh40",
+      "ArtMesh41",
+      "ArtMesh42",
+      "ArtMesh43",
+      "ArtMesh44",
+      "ArtMesh45",
+      "ArtMesh46",
+      "ArtMesh47",
+      "ArtMesh48",
+      "ArtMesh49",
+      "ArtMesh50",
+      "ArtMesh51",
+      "ArtMesh52",
+      "ArtMesh53",
+      "ArtMesh54",
+      "ArtMesh55",
+      "ArtMesh56",
+      "ArtMesh57",
+      "ArtMesh59",
+      "ArtMesh60",
+      "ArtMesh61",
+      "ArtMesh62",
+      "ArtMesh63",
+      "ArtMesh64",
+      "ArtMesh65",
+      "ArtMesh66",
+      "ArtMesh67"
+    ]
+  }
 }

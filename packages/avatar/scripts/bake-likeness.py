@@ -247,6 +247,10 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
     label = Image.new("I", (width, height), 0)
     draw = ImageDraw.Draw(label)
     tri_uv, tri_pos, tri_group, tri_drawable, tri_part = [], [], [], [], []
+    tri_widen = []
+    margins = cfg.get("margins") or {}
+    widen_path = HERE / margins["file"] if margins.get("file") else None
+    widen = json.loads(widen_path.read_text()) if widen_path and widen_path.exists() else {}
     part_index: dict[str, int] = {}
     drawn = []
     for drawable in pose:
@@ -262,9 +266,11 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         # The innermost Cubism part is what moves a mesh as one piece.
         part = part_index.setdefault((drawable.get("parts") or ["?"])[0], len(part_index))
         first = len(tri_uv)
+        grow = np.array(widen.get(drawable["id"], [0.0] * len(pos) * 2), dtype=np.float64).reshape(-1, 2)
         for a, b, c in zip(idx[0::3], idx[1::3], idx[2::3]):
             tri_uv.append(uv_px[[a, b, c]])
             tri_pos.append(pos[[a, b, c]])
+            tri_widen.append(grow[[a, b, c]])
             tri_group.append(group)
             tri_drawable.append(drawable["id"])
             tri_part.append(part)
@@ -295,7 +301,10 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
     l0 = 1 - l1 - l2
     # Warp vertices, then interpolate: the GPU draws warped corners with linear
     # interpolation, so texels must follow the same mapping.
-    warped = tps_eval(warp, tri_pos.reshape(-1, 2)).reshape(tri_pos.shape)
+    unwidened = tps_eval(warp, tri_pos.reshape(-1, 2)).reshape(tri_pos.shape)
+    # Her own model widens mesh outlines into overlap margins
+    # (bake-moc-likeness.cjs); the texture follows the widened geometry.
+    warped = unwidened + np.asarray(tri_widen)
     target = (
         l0[:, None] * warped[tri, 0] + l1[:, None] * warped[tri, 1] + l2[:, None] * warped[tri, 2]
     )
@@ -419,6 +428,44 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         under = np.isin(tri_ids[tri], feather.get("under", [])) & band[fy, fx]
         result[ys[under], xs[under], :3] = photo[fy[under], fx[under], :3]
 
+    # Overlap margins: each widened mesh fades out across its margin, and
+    # whatever lies beneath it there shows the photo. At rest the two blend
+    # back to exactly the photo; when they move apart a little, the overlap
+    # hides the seam instead of opening a gap.
+    if widen:
+        width_px = margins["width"] / place["unitsPerPx"]
+        bands = np.zeros((ph, pw), dtype=bool)
+        texel_ids = tri_ids[tri]
+        for mesh in widen:
+            mine = np.nonzero(tri_ids == mesh)[0]
+            if not mine.size:
+                continue
+            inner_img = Image.new("L", (pw, ph), 0)
+            outer_img = Image.new("L", (pw, ph), 0)
+            inner_draw, outer_draw = ImageDraw.Draw(inner_img), ImageDraw.Draw(outer_img)
+            for t in mine:
+                inner_draw.polygon([to_photo(q) for q in unwidened[t]], fill=255)
+                outer_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+            soft = np.asarray(inner_img.filter(ImageFilter.GaussianBlur(width_px / 2)), dtype=np.float64) / 255
+            weight = np.clip(soft / 0.5, 0, 1)
+            own = texel_ids == mesh
+            result[ys[own], xs[own], 3] *= weight[fy[own], fx[own]]
+            bands |= np.asarray(outer_img, dtype=bool) & (np.asarray(inner_img) == 0)
+        # In every band the colour is the photo's: the fading mesh's own
+        # texels already are, and the meshes beneath (hidden there at rest,
+        # so filled) get it back.
+        # Not over her eyes: the skin there is the closed eye's, and the
+        # photo would carry her open eye's lashes into a blink.
+        fading = (cfg.get("lidsClearOver") or {}).get("closedEyes", {}).get("fading", [])
+        if fading:
+            eye_img = Image.new("L", (pw, ph), 0)
+            eye_draw = ImageDraw.Draw(eye_img)
+            for t in np.nonzero(np.isin(tri_ids, fading))[0]:
+                eye_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+            bands &= ~np.asarray(eye_img.filter(ImageFilter.MaxFilter(25)), dtype=bool)
+        under = bands[fy, fx]
+        result[ys[under], xs[under], :3] = photo[fy[under], fx[under], :3]
+
     # Eyelids slide down over the eye when it closes. Where a lid lay over
     # her open eye at rest it would drag the eye down with it, so it goes
     # transparent there (the eye meshes beneath show the photo instead); the
@@ -496,7 +543,9 @@ def write_module(cfg: dict, warp: dict, figure: dict) -> None:
     module.write_text(text)
     # The same pose and warp as data, for bake-moc-likeness.cjs to build
     # her geometry into her own .moc3.
-    (HERE / "likeness" / f"{cfg['id']}.warp.json").write_text(json.dumps(body) + "\n")
+    (HERE / "likeness" / f"{cfg['id']}.warp.json").write_text(
+        json.dumps({**body, "margins": cfg.get("margins")}) + "\n"
+    )
     subprocess.run(["npx", "prettier", "--write", str(module)], check=True, capture_output=True, cwd=PACKAGES)
 
 
