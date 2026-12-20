@@ -158,7 +158,10 @@ def paint_closed_eyes(result, photo, closed, texel_ids, texel_parts, clear, fx, 
         rest = covered[y0:y1, x0:x1] & ~eyes[y0:y1, x0:x1]
         closed_photo[y0:y1, x0:x1][rest] = filled[rest]
     eye_part = texel_parts[np.isin(texel_ids, clear["opening"])]
-    take = ~np.isin(texel_parts, np.unique(eye_part)) & covered[fy, fx]
+    # Keep a thin rim of the photo under the eye meshes' edges, where their
+    # anti-aliased border blends with what lies beneath.
+    inner = np.asarray(Image.fromarray(covered.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5)), dtype=bool)
+    take = ~np.isin(texel_parts, np.unique(eye_part)) & inner[fy, fx]
     result[ys[take], xs[take], :3] = closed_photo[fy[take], fx[take]]
     # Overlay meshes (shading on the face) move a little differently from
     # the face skin, so a second copy of the closed eye on them drifts off
