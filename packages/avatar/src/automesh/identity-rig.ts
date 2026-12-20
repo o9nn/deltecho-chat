@@ -100,7 +100,9 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
   ],
   // Her photo lids, lashes and eyes fade as she blinks (Miara's closing
   // lids would drag her open eyes down), uncovering the closed
-  // eyes baked beneath (likeness/deep-tree-echo.json, closedEyes).
+  // eyes baked beneath (likeness/deep-tree-echo.json, closedEyes). They
+  // are gone before Miara's lids have moved far, so a blink crossfades
+  // between her open and closed eyes instead of dragging the open ones.
   drawableFades: [
     {
       parameter: "ParamEyeROpen",
@@ -116,8 +118,8 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
         "ArtMesh44",
         "ArtMesh45",
       ],
-      visible: 0.8,
-      hidden: 0.25,
+      visible: 0.95,
+      hidden: 0.7,
     },
     {
       parameter: "ParamEyeLOpen",
@@ -132,8 +134,8 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
         "ArtMesh53",
         "ArtMesh54",
       ],
-      visible: 0.8,
-      hidden: 0.25,
+      visible: 0.95,
+      hidden: 0.7,
     },
   ],
   // Her motions: scripts/likeness/deep-tree-echo-motions.py.
