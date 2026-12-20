@@ -19,12 +19,15 @@
 
 ### Changed
 
+- Deep Tree Echo: her Live2D avatar is now a photo likeness of her reference — the image is projected onto the Miara Cubism rig through a landmark warp that also reshapes the live mesh toward her proportions, so she blinks, talks and wears expressions while looking like the reference. The picker shows her portrait, and Melody's picker portrait is her own again.
+- Deep Tree Echo: the avatar look controls sit above the Live2D canvas instead of over it, so the whole figure stays in view.
 - Deep Tree Echo: Melody's Live2D texture now follows her reference look — silver-lilac hair with mint highlights instead of purple — and the avatar picker shows portraits for Miara and Melody.
 - Deep Tree Echo: the Live2D avatar occupies a full-height right-hand conversation strip. The strip width defaults to the size that lets the full figure fill the available height, and can be dragged (double-click resets to that fit).
 - Deep Tree Echo: Live2D initializes under the desktop CSP (Pixi unsafe-eval patch), registers the Cubism 4 factory, and loads the local Miara model from the Electron `file://` page. The avatar keeps one WebGL context when the conversation strip resizes so Cubism textures stay valid.
 
 ### Fixed
 
+- Deep Tree Echo: the avatar strip frames the full figure — head and feet were cropped because figure bounds kept only meshes clustered around the torso.
 - Deep Tree Echo: Melody's Live2D avatar no longer shows blocky purple patches; her texture is painted per Cubism mesh triangle instead of per bounding box.
 - `pnpm build:electron` and `pnpm dev` now build the internal workspace packages first, so the desktop app builds from a fresh checkout.
 - Deep Tree Echo: the Live2D Failed / Retry banner stays inside the avatar strip (`contain: layout paint`) so it cannot cover the conversation pane.

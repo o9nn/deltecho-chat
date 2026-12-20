@@ -40,6 +40,34 @@ export type MeshDeformProfile = {
   readonly bands: readonly MeshDeformBand[];
 };
 
+/**
+ * Thin-plate spline in Cubism model units (Y up), fitted from Miara rest-pose
+ * landmarks to a reference character by `scripts/bake-likeness.py`:
+ *   x' = ax0 + ax1*x + ax2*y + sum_i wx_i * U(|p - c_i|),  U(r) = r^2 log r
+ */
+export type LikenessWarp = {
+  readonly centers: readonly (readonly [number, number])[];
+  readonly wx: readonly number[];
+  readonly wy: readonly number[];
+  readonly ax: readonly [number, number, number];
+  readonly ay: readonly [number, number, number];
+};
+
+/** A baked photo likeness: the pose its atlas was projected at, and the warp. */
+export type LikenessProfile = {
+  readonly id: string;
+  /** Parameter values the atlas was projected at; held every frame. */
+  readonly pose: Readonly<Record<string, number>>;
+  /** The reference silhouette in Cubism canvas pixels (Y down), for framing. */
+  readonly figure: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly warp: LikenessWarp;
+};
+
 /** Melody: crop-top + miniskirt + ponytail volume + headset + musical wings. */
 export const MELODY_MESH_DEFORM: MeshDeformProfile = {
   id: "melody",
@@ -99,28 +127,6 @@ export const MELODY_MESH_DEFORM: MeshDeformProfile = {
       x0: 0.3,
       x1: 0.7,
       scaleX: 0.92,
-    },
-  ],
-};
-
-/** Deep Tree Echo: wilder crown, living wings; keep the fairy dress length. */
-export const GROVE_MESH_DEFORM: MeshDeformProfile = {
-  id: "deep-tree-echo",
-  bands: [
-    {
-      id: "grove-crown",
-      y0: 0.8,
-      y1: 1.04,
-      scaleX: 1.1,
-      scaleY: 1.06,
-    },
-    {
-      id: "grove-wings",
-      y0: 0.3,
-      y1: 0.82,
-      outsideX: 0.2,
-      scaleX: 1.18,
-      scaleY: 1.08,
     },
   ],
 };
@@ -188,6 +194,34 @@ export function applyMeshDeform(
           oy += (hem - oy) * band.hemPull * w;
         }
       }
+    }
+    positions[i] = ox;
+    positions[i + 1] = oy;
+  }
+}
+
+/**
+ * Move Cubism vertex positions (model units) through a likeness warp in place.
+ * The warp is anchored to model space, so it does not drift as limbs move.
+ */
+export function applyLikenessWarp(
+  positions: MutablePositions,
+  warp: LikenessWarp,
+): void {
+  const { centers, wx, wy, ax, ay } = warp;
+  for (let i = 0; i + 1 < positions.length; i += 2) {
+    const x = positions[i];
+    const y = positions[i + 1];
+    let ox = ax[0] + ax[1] * x + ax[2] * y;
+    let oy = ay[0] + ay[1] * x + ay[2] * y;
+    for (let k = 0; k < centers.length; k++) {
+      const dx = x - centers[k][0];
+      const dy = y - centers[k][1];
+      const r2 = dx * dx + dy * dy;
+      if (r2 <= 0) continue;
+      const u = 0.5 * r2 * Math.log(r2);
+      ox += wx[k] * u;
+      oy += wy[k] * u;
     }
     positions[i] = ox;
     positions[i + 1] = oy;

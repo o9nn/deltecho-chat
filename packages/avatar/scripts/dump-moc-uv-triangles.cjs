@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 /**
  * Write every ArtMesh's UV triangles from a .moc3 as JSON, using the shipped
- * Cubism Core. Usage: dump-moc-uv-triangles.cjs <core.js> <model.moc3> <out.json>
+ * Cubism Core. Usage:
+ *   dump-moc-uv-triangles.cjs <core.js> <model.moc3> <out.json> [params.json]
+ * With a params file ({ "ParamId": value }), the model is posed and the output
+ * becomes { canvas, drawables }: each drawable also carries model-space vertex
+ * positions, draw order, opacity, blend mode and its part chain (innermost
+ * first); canvas is the moc's canvas info (pixels per unit, origin).
  */
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const [corePath, mocPath, outPath] = process.argv.slice(2);
+const [corePath, mocPath, outPath, paramsPath] = process.argv.slice(2);
 if (!corePath || !mocPath || !outPath) {
   throw new Error(
     "usage: dump-moc-uv-triangles.cjs <core.js> <model.moc3> <out.json>",
@@ -55,17 +60,47 @@ const Core = ctx.Live2DCubismCore;
     }
   }
   if (!moc) throw new Error(`Cubism Core could not load ${mocPath}`);
-  const { drawables } = Core.Model.fromMoc(moc);
+  const model = Core.Model.fromMoc(moc);
+  const { drawables } = model;
+  const posed = paramsPath
+    ? JSON.parse(fs.readFileSync(paramsPath, "utf8"))
+    : null;
+  if (posed) {
+    const { parameters } = model;
+    for (let i = 0; i < parameters.count; i++) {
+      const value = posed[parameters.ids[i]];
+      if (typeof value === "number") parameters.values[i] = value;
+    }
+    model.update();
+  }
   const out = [];
   for (let i = 0; i < drawables.count; i++) {
-    out.push({
+    const entry = {
       id: drawables.ids[i],
       texture: drawables.textureIndices[i],
       uvs: Array.from(drawables.vertexUvs[i]),
       indices: Array.from(drawables.indices[i]),
-    });
+    };
+    if (posed) {
+      entry.positions = Array.from(drawables.vertexPositions[i]);
+      entry.renderOrder = drawables.renderOrders[i];
+      entry.opacity = drawables.opacities[i];
+      entry.visible = (drawables.dynamicFlags[i] & 1) === 1;
+      const chain = [];
+      for (let k = drawables.parentPartIndices[i]; k >= 0; ) {
+        chain.push(model.parts.ids[k]);
+        k = model.parts.parentIndices[k];
+      }
+      entry.parts = chain;
+      // 0 normal, 1 additive, 2 multiplicative
+      entry.blend = drawables.constantFlags[i] & 3;
+    }
+    out.push(entry);
   }
-  fs.writeFileSync(outPath, JSON.stringify(out));
+  fs.writeFileSync(
+    outPath,
+    JSON.stringify(posed ? { canvas: model.canvasinfo, drawables: out } : out),
+  );
 })().catch((error) => {
   console.error(error);
   process.exit(1);

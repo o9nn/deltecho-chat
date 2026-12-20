@@ -30,6 +30,7 @@ import {
 } from "../miara-outfits";
 import { MIARA_EXPRESSION_MAP } from "../miara-expressions";
 import {
+  applyLikenessWarp,
   applyMeshDeform,
   applyPhysicsRetarget,
   figureFromDrawables,
@@ -99,6 +100,7 @@ interface Live2DModel {
       getDrawableVertexPositions?: (index: number) => MutablePositions;
       getDrawableVertices?: (index: number) => MutablePositions;
       getDrawableCount?: () => number;
+      update?: () => void;
       getDrawableVertexIndices?: (index: number) => ArrayLike<number>;
       getDrawableIndices?: (index: number) => ArrayLike<number>;
       getModel?: () => {
@@ -356,6 +358,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private deformHookAttached = false;
   private originalInternalUpdate: ((dt: number, now: number) => void) | null =
     null;
+  private originalCoreUpdate: (() => void) | null = null;
   private physicsSnapshot: PhysicsRigSnapshot | null = null;
 
   /**
@@ -1128,7 +1131,11 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (!this.model) return { width: 0, height: 0 };
     const { width: canvasWidth, height: canvasHeight } =
       this.getModelCanvasSize();
-    const tight = this.measureDrawableBounds(canvasWidth, canvasHeight);
+    // A likeness knows its silhouette; the drawable cluster heuristic would
+    // drop its head and feet once Miara's wide parts are transparent.
+    const tight =
+      this.identityRig?.likeness?.figure ??
+      this.measureDrawableBounds(canvasWidth, canvasHeight);
     if (tight && tight.width > 0 && tight.height > 0) {
       const padded = padFigureBounds(tight, FIGURE_BOUNDS_PAD);
       this.modelVisualCenterOffset = {
@@ -1715,6 +1722,11 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     this.deformSkipIds.clear();
     this.deformFrame = 0;
     this.attachDeformHook();
+    // A rig reshapes the figure after load-time layout; measure again.
+    if (this.model && this.app && this.initialized) {
+      this.refreshModelLayout();
+      this.scheduleVisibleFillCorrection();
+    }
     if (this.identityRig?.physics && !this.identityRig.bakedPhysics) {
       this.applyPhysicsProfile(this.identityRig.physics);
       return;
@@ -1775,6 +1787,16 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.originalInternalUpdate?.(dt, now);
       this.enforceIdentityDeform();
     };
+    // Motions and physics have set parameters by the time the core model
+    // computes vertices; identity pose and remaps go in just before that.
+    const core = internal.coreModel;
+    if (typeof core.update === "function") {
+      this.originalCoreUpdate = core.update.bind(core);
+      core.update = () => {
+        this.enforceIdentityParameters();
+        this.originalCoreUpdate?.();
+      };
+    }
     this.deformHookAttached = true;
   }
 
@@ -1783,8 +1805,34 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (internal && this.originalInternalUpdate) {
       internal.update = this.originalInternalUpdate;
     }
+    if (internal && this.originalCoreUpdate) {
+      internal.coreModel.update = this.originalCoreUpdate;
+    }
     this.originalInternalUpdate = null;
+    this.originalCoreUpdate = null;
     this.deformHookAttached = false;
+  }
+
+  private enforceIdentityParameters(): void {
+    const rig = this.identityRig;
+    const core = this.model?.internalModel?.coreModel;
+    if (!rig || !core) return;
+    try {
+      for (const remap of rig.parameterRemaps ?? []) {
+        const value = core.getParameterValueById(remap.id);
+        core.setParameterValueById(
+          remap.id,
+          remap.to + (value - remap.from) * remap.scale,
+        );
+      }
+      for (const [id, value] of Object.entries(rig.likeness?.pose ?? {})) {
+        // The rest pose's head angle is the remap target; hold only the rest.
+        if (rig.parameterRemaps?.some((remap) => remap.id === id)) continue;
+        core.setParameterValueById(id, value);
+      }
+    } catch {
+      this.dlog("Identity parameter hold failed", { identity: rig.id });
+    }
   }
 
   private enforceIdentityDeform(): void {
@@ -1815,7 +1863,12 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         core.getDrawableVertexPositions?.(index) ??
         core.getDrawableVertices?.(index);
       if (!positions || positions.length < 2) continue;
-      applyMeshDeform(positions, this.deformFigure, profile);
+      if (profile.bands.length) {
+        applyMeshDeform(positions, this.deformFigure, profile);
+      }
+      if (this.identityRig?.likeness) {
+        applyLikenessWarp(positions, this.identityRig.likeness.warp);
+      }
     }
   }
 
