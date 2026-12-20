@@ -1,178 +1,167 @@
 {
   "opaque": 6759503,
   "mean": [
-    90,
-    170,
-    187
+    91,
+    176,
+    188
   ],
-  "purple": 716158,
-  "teal": 4680364,
-  "gold": 72023,
-  "painted": 556222,
+  "purple": 429300,
+  "teal": 4764707,
+  "gold": 72344,
+  "painted": 400501,
   "character": {
-    "opaque": 494889,
+    "opaque": 362056,
     "mean": [
-      147,
-      97,
-      163
+      175,
+      164,
+      165
     ],
-    "purple": 341588,
-    "teal": 16613,
-    "gold": 23122
+    "purple": 46391,
+    "teal": 10549,
+    "gold": 16725
   },
   "characterAabb": {
     "opaque": 988390,
     "mean": [
-      146,
-      154,
-      186
+      155,
+      192,
+      192
     ],
-    "purple": 371687,
-    "teal": 366099,
-    "gold": 46156
+    "purple": 84559,
+    "teal": 454035,
+    "gold": 46290
   },
   "regions": {
     "hair": {
-      "opaque": 269371,
+      "opaque": 194298,
       "mean": [
-        139,
-        93,
-        182
+        178,
+        184,
+        192
       ],
-      "purple": 204871,
-      "teal": 42555,
-      "gold": 8179
+      "purple": 7554,
+      "teal": 30696,
+      "gold": 1829
     },
     "headset": {
-      "opaque": 76727,
+      "opaque": 55748,
       "mean": [
-        148,
-        124,
-        155
+        176,
+        186,
+        161
       ],
-      "purple": 38350,
-      "teal": 16354,
-      "gold": 21422
+      "purple": 0,
+      "teal": 12773,
+      "gold": 15177
     },
     "face": {
-      "opaque": 38821,
+      "opaque": 23910,
       "mean": [
-        179,
-        227,
-        232
+        182,
+        229,
+        233
       ],
-      "purple": 1298,
-      "teal": 22289,
+      "purple": 401,
+      "teal": 14163,
       "gold": 0
     },
     "body": {
-      "opaque": 189139,
+      "opaque": 133816,
       "mean": [
-        160,
-        184,
-        202
+        162,
+        200,
+        199
       ],
-      "purple": 47830,
-      "teal": 83455,
-      "gold": 5119
+      "purple": 10949,
+      "teal": 59197,
+      "gold": 5657
     },
     "skirt": {
-      "opaque": 118779,
+      "opaque": 96701,
       "mean": [
-        114,
-        172,
-        178
+        118,
+        167,
+        169
       ],
-      "purple": 10095,
-      "teal": 68649,
-      "gold": 3319
+      "purple": 7110,
+      "teal": 53418,
+      "gold": 4323
     },
     "armL": {
-      "opaque": 43285,
+      "opaque": 32197,
       "mean": [
-        168,
-        196,
-        190
+        170,
+        190,
+        184
       ],
-      "purple": 16130,
-      "teal": 18773,
-      "gold": 1040
+      "purple": 12518,
+      "teal": 12936,
+      "gold": 861
     },
     "armR": {
-      "opaque": 33270,
+      "opaque": 17454,
       "mean": [
-        135,
-        184,
-        194
+        180,
+        171,
+        174
       ],
-      "purple": 13674,
-      "teal": 17672,
-      "gold": 430
+      "purple": 11710,
+      "teal": 4732,
+      "gold": 285
     },
     "legL": {
-      "opaque": 50190,
+      "opaque": 37409,
       "mean": [
-        187,
-        217,
-        221
+        182,
+        213,
+        217
       ],
-      "purple": 2136,
-      "teal": 26301,
+      "purple": 1783,
+      "teal": 18857,
       "gold": 0
     },
     "legR": {
-      "opaque": 54469,
+      "opaque": 44027,
       "mean": [
-        151,
-        151,
+        157,
+        152,
         145
       ],
-      "purple": 14313,
-      "teal": 11073,
-      "gold": 605
+      "purple": 11405,
+      "teal": 8235,
+      "gold": 793
     },
     "wings": {
-      "opaque": 42471,
+      "opaque": 31603,
       "mean": [
-        155,
-        116,
-        149
+        171,
+        160,
+        148
       ],
-      "purple": 21348,
-      "teal": 6007,
-      "gold": 4322
+      "purple": 3553,
+      "teal": 5866,
+      "gold": 3603
     },
     "sparkle": {
-      "opaque": 69669,
+      "opaque": 53590,
       "mean": [
-        118,
-        212,
-        210
+        111,
+        227,
+        223
       ],
-      "purple": 1337,
-      "teal": 52516,
-      "gold": 1232
-    },
-    "accessory": {
-      "opaque": 2199,
-      "mean": [
-        187,
-        167,
-        129
-      ],
-      "purple": 305,
-      "teal": 455,
-      "gold": 488
+      "purple": 389,
+      "teal": 43472,
+      "gold": 1150
     }
   },
   "hairPixels": {
-    "opaque": 226441,
+    "opaque": 165490,
     "mean": [
-      127,
-      55,
-      180
+      180,
+      177,
+      188
     ],
-    "purple": 226441,
+    "purple": 0,
     "teal": 0,
     "gold": 0
   }

@@ -450,9 +450,10 @@ describe("identity physics retarget", () => {
     expect(character.mean[0]).toBeGreaterThan(40);
     const hair = textureStats.hairPixels;
     expect(hair).toBeDefined();
-    expect(hair.purple).toBeGreaterThan(hair.teal);
+    // Silver-lilac hair: light, slightly blue-leaning, not recast to teal.
+    expect(Math.min(...hair.mean)).toBeGreaterThan(150);
     expect(hair.mean[2]).toBeGreaterThan(hair.mean[1]);
-    expect(hair.mean[0]).toBeGreaterThan(70);
+    expect(hair.teal).toBeLessThan(hair.opaque * 0.05);
     expect(textureStats.regions.legL.opaque).toBeGreaterThan(1000);
     expect(textureStats.regions.legR.opaque).toBeGreaterThan(1000);
     expect(textureStats.regions.armL.opaque).toBeGreaterThan(1000);

@@ -108,11 +108,14 @@ export {
 } from "./fit";
 
 export {
-  GROVE_MESH_DEFORM,
   MELODY_MESH_DEFORM,
+  applyLikenessWarp,
+  transportLikenessWarp,
   applyMeshDeform,
   applyMeshDeformToDrawables,
   type FigureBounds,
+  type LikenessProfile,
+  type LikenessWarp,
   type MeshDeformBand,
   type MeshDeformProfile,
   type MutablePositions,
@@ -137,12 +140,18 @@ export {
 } from "./physics";
 
 export {
-  GROVE_IDENTITY_RIG,
+  DEEP_TREE_ECHO_IDENTITY_RIG,
   MELODY_IDENTITY_RIG,
   resolveIdentityRig,
+  drawableFadeFactor,
+  type DrawableFade,
   type IdentityRig,
   type IdentityRigId,
+  type IdentityMotionSlot,
+  type ParameterLimit,
 } from "./identity-rig";
+
+export { DEEP_TREE_ECHO_LIKENESS } from "./deep-tree-echo-likeness";
 
 export {
   CUBISM_EDITOR_DEFAULT_PORT,

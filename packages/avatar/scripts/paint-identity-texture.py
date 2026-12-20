@@ -17,13 +17,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
-# Melody still: purple hair, gold headset, silver crop, black skirt, skin, pink wings.
-# Limb colors match the A-pose still (white boots, bare thighs, purple gloves).
+# Melody: silver-lilac hair with mint bangs, gold headset, silver crop, black
+# skirt, skin, pink wings. Limb colors match the A-pose still (white boots, bare
+# thighs, purple gloves). Hair is sampled from the character reference sheet.
 REGION_FALLBACK = {
-    "hair": (132, 58, 186),
+    "hair": (186, 183, 195),
     "headset": (228, 168, 48),
     "face": (236, 188, 168),
     "body": (198, 206, 214),
@@ -73,8 +74,12 @@ def uv_aabb(
     return x0, y0, x1, y1
 
 
-def assign_owners(arr: np.ndarray, drawables: list) -> np.ndarray:
+def assign_owners(
+    arr: np.ndarray, drawables: list, triangles: list | None = None
+) -> np.ndarray:
     """Smallest opaque AABB wins so skirt boxes cannot steal hair strands."""
+    if triangles:
+        return assign_triangle_owners(arr, drawables, triangles)
     height, width = arr.shape[:2]
     owner = np.full((height, width), -1, dtype=np.int32)
     owner_area = np.full((height, width), np.inf, dtype=np.float32)
@@ -94,6 +99,57 @@ def assign_owners(arr: np.ndarray, drawables: list) -> np.ndarray:
             continue
         owner[patch][take] = index
         owner_area[patch][take] = area
+    return owner
+
+
+# Antialiased island borders sit a few pixels outside the UV triangles.
+EDGE_GROW_PX = 4
+
+
+def assign_triangle_owners(
+    arr: np.ndarray, drawables: list, triangles: list
+) -> np.ndarray:
+    """Own each opaque pixel by the ArtMesh whose UV triangles cover it.
+
+    Packed islands' AABBs overlap their neighbours, so AABB ownership tints
+    whole rectangles of one island with another island's color.
+    """
+    height, width = arr.shape[:2]
+    by_id = {entry["id"]: entry for entry in triangles}
+    label = Image.new("I", (width, height), 0)
+    draw = ImageDraw.Draw(label)
+    order = sorted(
+        range(len(drawables)),
+        key=lambda i: -float((drawables[i].get("uv") or {}).get("w", 0))
+        * float((drawables[i].get("uv") or {}).get("h", 0)),
+    )
+    for index in order:
+        drawable = drawables[index]
+        if drawable.get("region") in SKIP_REGIONS:
+            continue
+        mesh = by_id.get(drawable.get("id"))
+        if not mesh:
+            continue
+        uvs = mesh["uvs"]
+        points = [
+            (uvs[2 * i] * width, uvs[2 * i + 1] * height)
+            for i in range(len(uvs) // 2)
+        ]
+        idx = mesh["indices"]
+        for a, b, c in zip(idx[0::3], idx[1::3], idx[2::3]):
+            draw.polygon([points[a], points[b], points[c]], fill=index + 1)
+
+    owner = np.array(label, dtype=np.int32) - 1
+    opaque = arr[..., 3] >= 16
+    owner[~opaque] = -1
+    for _ in range(EDGE_GROW_PX):
+        missing = opaque & (owner < 0)
+        if not np.any(missing):
+            break
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            neighbour = np.roll(owner, (dy, dx), axis=(0, 1))
+            fill = missing & (owner < 0) & (neighbour >= 0)
+            owner[fill] = neighbour[fill]
     return owner
 
 
@@ -127,25 +183,6 @@ def skin_like(rgb: np.ndarray) -> np.ndarray:
         & (r - b < 95)
         & (r < 250)
     )
-
-
-def chroma_toward(
-    rgb: np.ndarray,
-    mask: np.ndarray,
-    target: tuple[int, int, int],
-    luma_min: float,
-    luma_span: float,
-) -> None:
-    """Keep island shading; compress luma so bright teal cannot wash to white."""
-    if not np.any(mask):
-        return
-    src = rgb[mask].astype(np.float32)
-    luma = src @ LUMA
-    target_arr = np.asarray(target, dtype=np.float32)
-    target_luma = max(float(target_arr @ LUMA), 1.0)
-    out_luma = luma_min + (luma / 255.0) * luma_span
-    recast = (target_arr / target_luma) * out_luma[:, None]
-    rgb[mask] = np.clip(recast, 0, 255).astype(np.uint8)
 
 
 def tint_toward(
@@ -297,6 +334,7 @@ def paint_melody(
     atlas_path: Path | None,
     mesh_map_path: Path,
     dest: Path,
+    triangles_path: Path | None = None,
 ) -> int:
     del atlas_path  # sparse atlas overlay shatters the live mesh
     mesh_map = json.loads(mesh_map_path.read_text())
@@ -306,7 +344,10 @@ def paint_melody(
     arr = np.array(official)
     src_rgb = arr[..., :3].copy()
     drawables = list(mesh_map.get("drawables") or [])
-    owner = assign_owners(arr, drawables)
+    triangles = (
+        json.loads(triangles_path.read_text()) if triangles_path else None
+    )
+    owner = assign_owners(arr, drawables, triangles)
     owned = owner >= 0
     gold_px = owned & gold_like(src_rgb)
     skin_px = owned & skin_like(src_rgb)
@@ -466,34 +507,9 @@ def paint_melody(
     return painted
 
 
-def grove_recast_character(im: Image.Image, mesh_map: dict) -> None:
-    arr = np.array(im)
-    src = arr[..., :3].copy()
-    drawables = list(mesh_map.get("drawables") or [])
-    owner = assign_owners(arr, drawables)
-    rgb = arr[..., :3]
-    owned = owner >= 0
-    chroma_toward(
-        rgb,
-        owned & ~skin_like(src),
-        (72, 140, 88),
-        50.0,
-        140.0,
-    )
-    im.paste(Image.fromarray(arr, "RGBA"))
-
-
-def paint_grove(official_path: Path, mesh_map_path: Path, dest: Path) -> None:
-    official = Image.open(official_path).convert("RGBA")
-    if mesh_map_path.exists():
-        grove_recast_character(official, json.loads(mesh_map_path.read_text()))
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    official.save(dest, optimize=True)
-
-
 def main() -> None:
     if len(sys.argv) < 2:
-        raise SystemExit("usage: paint-identity-texture.py melody|grove ...")
+        raise SystemExit("usage: paint-identity-texture.py melody ...")
     mode = sys.argv[1]
     if mode == "melody":
         official, still, atlas, mesh_map, dest = map(Path, sys.argv[2:7])
@@ -503,13 +519,9 @@ def main() -> None:
             atlas if str(atlas) != "-" else None,
             mesh_map,
             dest,
+            Path(sys.argv[7]) if len(sys.argv) > 7 else None,
         )
         print(f"{dest.stat().st_size} {painted}")
-        return
-    if mode == "grove":
-        official, mesh_map, dest = map(Path, sys.argv[2:5])
-        paint_grove(official, mesh_map, dest)
-        print(dest.stat().st_size)
         return
     raise SystemExit(f"unknown mode {mode}")
 

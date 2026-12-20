@@ -2,6 +2,11 @@
 export const DEFAULT_AVATAR_ASPECT = 0.42;
 
 export const AVATAR_STRIP_MIN_WIDTH = 180;
+/**
+ * Auto-fit floor: wide enough for the look controls to sit on one row, so a
+ * slender figure does not push them into a second row over the canvas.
+ */
+export const AVATAR_STRIP_AUTO_MIN_WIDTH = 320;
 export const AVATAR_STRIP_MAX_PANE_FRACTION = 0.55;
 
 /**
@@ -20,7 +25,7 @@ export function optimalAvatarStripWidth(
   const maxFromPane =
     width > 0 ? Math.round(width * AVATAR_STRIP_MAX_PANE_FRACTION) : raw;
   const maxWidth = Math.max(AVATAR_STRIP_MIN_WIDTH, maxFromPane);
-  return Math.min(Math.max(raw, AVATAR_STRIP_MIN_WIDTH), maxWidth);
+  return Math.min(Math.max(raw, AVATAR_STRIP_AUTO_MIN_WIDTH), maxWidth);
 }
 
 export function clampAvatarStripWidth(

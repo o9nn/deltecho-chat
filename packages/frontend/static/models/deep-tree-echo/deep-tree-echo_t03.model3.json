@@ -64,21 +64,46 @@
     "Motions": {
       "Idle": [
         {
-          "File": "motion/Scene1.motion3.json",
+          "File": "motion/idle.motion3.json",
+          "FadeInTime": 1.0,
+          "FadeOutTime": 1.0
+        },
+        {
+          "File": "motion/thinking.motion3.json",
           "FadeInTime": 0.5,
-          "FadeOutTime": 0.5
+          "FadeOutTime": 0.6
         }
       ],
       "Tap": [
         {
-          "File": "motion/Scene2.motion3.json",
+          "File": "motion/talking.motion3.json",
+          "FadeInTime": 0.4,
+          "FadeOutTime": 0.5
+        },
+        {
+          "File": "motion/nod.motion3.json",
           "FadeInTime": 0.3,
+          "FadeOutTime": 0.4
+        },
+        {
+          "File": "motion/wave.motion3.json",
+          "FadeInTime": 0.4,
           "FadeOutTime": 0.5
         }
       ],
       "Flic": [
         {
-          "File": "motion/Scene3.motion3.json",
+          "File": "motion/shake.motion3.json",
+          "FadeInTime": 0.3,
+          "FadeOutTime": 0.4
+        },
+        {
+          "File": "motion/tilt-left.motion3.json",
+          "FadeInTime": 0.3,
+          "FadeOutTime": 0.5
+        },
+        {
+          "File": "motion/tilt-right.motion3.json",
           "FadeInTime": 0.3,
           "FadeOutTime": 0.5
         }

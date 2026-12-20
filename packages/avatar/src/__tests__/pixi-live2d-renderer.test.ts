@@ -152,6 +152,9 @@ jest.mock("pixi-live2d-display-lipsyncpatch/cubism4", () => ({
           this.y = y ?? x;
         },
       };
+      const coreUpdate = jest.fn(() => {
+        ticker.trace.push("core-update");
+      });
       const model = {
         x: 0,
         y: 0,
@@ -188,12 +191,13 @@ jest.mock("pixi-live2d-display-lipsyncpatch/cubism4", () => ({
             setParameterValueById: jest.fn(),
             getParameterValueById: jest.fn().mockReturnValue(0),
             setPartOpacityById: jest.fn(),
-            update: jest.fn(() => {
-              ticker.trace.push("core-update");
-            }),
+            update: coreUpdate,
             loadParameters: jest.fn(),
           },
         },
+        // The renderer wraps coreModel.update (identity limits, blink fades);
+        // the wrapper still calls this, so assertions use the original mock.
+        coreUpdate,
         update: jest.fn((dt: number) => {
           ticker.trace.push("timer-update");
           model.deltaTime += dt;
@@ -451,7 +455,7 @@ describe("PixiLive2DRenderer", () => {
       expect(model.automator.ticker).not.toBe(Ticker.shared);
       expect(model.automator.autoUpdate).toBe(true);
       expect(model.update).not.toHaveBeenCalled();
-      expect(model.internalModel.coreModel.update).not.toHaveBeenCalled();
+      expect(model.coreUpdate).not.toHaveBeenCalled();
       const captured: Array<[number, number]> = [];
       const original = model.internalModel.update;
       model.internalModel.update = jest.fn((dt: number, now: number) => {
@@ -469,7 +473,7 @@ describe("PixiLive2DRenderer", () => {
       ]);
       expect(model.deltaTime).toBe(0);
       expect(model.elapsedTime).toBe(20);
-      expect(model.internalModel.coreModel.update).toHaveBeenCalledTimes(2);
+      expect(model.coreUpdate).toHaveBeenCalledTimes(2);
       expect(
         model.internalModel.coreModel.loadParameters,
       ).toHaveBeenCalledTimes(2);
@@ -515,7 +519,7 @@ describe("PixiLive2DRenderer", () => {
       ticker.dispatch();
       expect(extract.mock.calls).toEqual([[]]);
       expect(ticker.trace.at(-1)).toBe("pixels");
-      expect(model.internalModel.coreModel.update).toHaveBeenCalledTimes(2);
+      expect(model.coreUpdate).toHaveBeenCalledTimes(2);
     });
 
     it("waits for consumed native time rather than treating any ticker callback as a render", async () => {
@@ -529,12 +533,10 @@ describe("PixiLive2DRenderer", () => {
       modelFor().update(20);
       layout.callback.call(layout.context);
       expect(bounds).not.toHaveBeenCalled();
-      expect(modelFor().internalModel.coreModel.update).not.toHaveBeenCalled();
+      expect(modelFor().coreUpdate).not.toHaveBeenCalled();
       tickerFor().dispatch(20);
       expect(bounds).toHaveBeenCalledTimes(1);
-      expect(modelFor().internalModel.coreModel.update).toHaveBeenCalledTimes(
-        1,
-      );
+      expect(modelFor().coreUpdate).toHaveBeenCalledTimes(1);
     });
 
     it("honors hidden-before-initialization and resumes queued layout without hidden native stepping", async () => {
@@ -559,7 +561,7 @@ describe("PixiLive2DRenderer", () => {
       expect(model.elapsedTime).toBe(20);
       expect(bounds).toHaveBeenCalledTimes(1);
       ticker.dispatch(20);
-      expect(model.internalModel.coreModel.update).toHaveBeenCalledTimes(2);
+      expect(model.coreUpdate).toHaveBeenCalledTimes(2);
     });
 
     it("pauses/resumes native ownership and leaves scheduled visible-fill idle while hidden", async () => {
@@ -577,7 +579,7 @@ describe("PixiLive2DRenderer", () => {
       ticker.dispatch(10000);
       fill.callback.call(fill.context);
       expect(model.elapsedTime).toBe(20);
-      expect(model.internalModel.coreModel.update).toHaveBeenCalledTimes(1);
+      expect(model.coreUpdate).toHaveBeenCalledTimes(1);
       expect(extract).not.toHaveBeenCalled();
       expect(model.automator.autoUpdate).toBe(true);
       visibility(false);
