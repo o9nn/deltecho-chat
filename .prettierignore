@@ -30,3 +30,4 @@ packages/frontend/static/models/
 packages/avatar/scripts/*.json
 packages/avatar/scripts/likeness/video-tracks/*.json
 packages/avatar/scripts/likeness/*.warp.json
+packages/avatar/scripts/likeness/*.margins.json

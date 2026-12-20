@@ -2,7 +2,7 @@
 /**
  * Build a likeness's geometry into its own .moc3.
  *
- *   bake-moc-likeness.cjs <core.js> <src.moc3> <warp.json> <out.moc3>
+ *   bake-moc-likeness.cjs <core.js> <src.moc3> <warp.json> <out.moc3> [margins.json]
  *
  * warp.json is written by bake-likeness.py: { pose, warp } where warp is the
  * thin-plate spline from the source model's rest pose to the photo. Each
@@ -13,6 +13,12 @@
  * exactly (no runtime warp). Repeated correction passes absorb the
  * deformers' nonlinearity and the blending of glued meshes.
  *
+ * With warp.json's "margins" ({ width, exclude }), every ArtMesh's outline
+ * is widened by `width` model units along its outward edge normals, so
+ * neighbouring layers overlap instead of meeting edge to edge; the
+ * per-vertex widening (model space, at rest) is written to margins.json for
+ * the texture bake, which feathers the widened edges over the photo.
+ *
  * MOC3 layout (section order, counts) follows Purism Core's moc3.h:
  * https://github.com/sakura2d/PurismCore (MIT). Only MOC3 v3.x without
  * blend shapes is handled, which is what the Miara model uses.
@@ -20,7 +26,8 @@
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-const [corePath, srcPath, warpPath, outPath] = process.argv.slice(2);
+const [corePath, srcPath, warpPath, outPath, marginsPath] =
+  process.argv.slice(2);
 if (!corePath || !srcPath || !warpPath || !outPath) {
   throw new Error(
     "usage: bake-moc-likeness.cjs <core.js> <src.moc3> <warp.json> <out.moc3>",
@@ -117,6 +124,97 @@ function tps(warp, x, y) {
   return [ox, oy];
 }
 
+/**
+ * Push each mesh's outline vertices outward along the averaged normals of
+ * their boundary edges (edges used by a single triangle), in place.
+ */
+function widenOutlines(target, indices, ids, { width, exclude = [] }) {
+  const skip = new Set(exclude);
+  const record = {};
+  let meshes = 0;
+  // Vertices that sit on another mesh's vertex are stitched (glued or
+  // shared seams); widening them would pull the two meshes apart.
+  const cell = 1e-4;
+  const occupied = new Map();
+  for (let m = 0; m < target.length; m++) {
+    for (let v = 0; v < target[m].length; v += 2) {
+      const key = `${Math.round(target[m][v] / cell)},${Math.round(
+        target[m][v + 1] / cell,
+      )}`;
+      const owners = occupied.get(key) ?? new Set();
+      owners.add(m);
+      occupied.set(key, owners);
+    }
+  }
+  const stitched = (m, x, y) => {
+    const cx = Math.round(x / cell);
+    const cy = Math.round(y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const owners = occupied.get(`${cx + dx},${cy + dy}`);
+        if (owners && (owners.size > 1 || !owners.has(m))) return true;
+      }
+    }
+    return false;
+  };
+  for (let m = 0; m < target.length; m++) {
+    if (skip.has(ids[m])) continue;
+    const idx = indices[m];
+    const p = target[m];
+    const count = new Map();
+    const third = new Map();
+    for (let t = 0; t < idx.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = idx[t + e];
+        const b = idx[t + ((e + 1) % 3)];
+        const key = a < b ? `${a},${b}` : `${b},${a}`;
+        count.set(key, (count.get(key) ?? 0) + 1);
+        third.set(key, idx[t + ((e + 2) % 3)]);
+      }
+    }
+    const n = new Float64Array(p.length);
+    for (const [key, c] of count) {
+      if (c !== 1) continue;
+      const [a, b] = key.split(",").map(Number);
+      const o = third.get(key);
+      const ex = p[2 * b] - p[2 * a];
+      const ey = p[2 * b + 1] - p[2 * a + 1];
+      const len = Math.hypot(ex, ey) || 1;
+      let nx = ey / len;
+      let ny = -ex / len;
+      // Point away from the triangle's third vertex.
+      const mx = (p[2 * a] + p[2 * b]) / 2 - p[2 * o];
+      const my = (p[2 * a + 1] + p[2 * b + 1]) / 2 - p[2 * o + 1];
+      if (nx * mx + ny * my < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      for (const v of [a, b]) {
+        n[2 * v] += nx;
+        n[2 * v + 1] += ny;
+      }
+    }
+    const offsets = new Array(p.length).fill(0);
+    let moved = false;
+    for (let v = 0; v < p.length; v += 2) {
+      const len = Math.hypot(n[v], n[v + 1]);
+      if (len < 1e-9 || stitched(m, p[v], p[v + 1])) continue;
+      const dx = (n[v] / len) * width;
+      const dy = (n[v + 1] / len) * width;
+      p[v] += dx;
+      p[v + 1] += dy;
+      offsets[v] = Math.round(dx * 1e6) / 1e6;
+      offsets[v + 1] = Math.round(dy * 1e6) / 1e6;
+      moved = true;
+    }
+    if (moved) {
+      record[ids[m]] = offsets;
+      meshes++;
+    }
+  }
+  return { record, meshes };
+}
+
 // Core is a browser script: give it a window-like global and the web APIs it reads.
 const ctx = {
   console,
@@ -168,6 +266,8 @@ async function positions(bytes, pose) {
   for (let m = 0; m < drawables.count; m++) {
     out.push(Float32Array.from(drawables.vertexPositions[m]));
   }
+  out.ids = Array.from(drawables.ids);
+  out.indices = Array.from(drawables.indices, (idx) => Uint16Array.from(idx));
   model.release();
   moc._release?.();
   return out;
@@ -196,6 +296,15 @@ async function positions(bytes, pose) {
     }
     return t;
   });
+  const { margins } = JSON.parse(fs.readFileSync(warpPath, "utf8"));
+  const unwidened = target.map((t) => Float64Array.from(t));
+  let widened = null;
+  if (margins?.width) {
+    widened = widenOutlines(target, rest.indices, rest.ids, margins);
+    console.log(
+      `[bake-moc-likeness] widened ${widened.meshes} outlines by ${margins.width} units`,
+    );
+  }
 
   // Local step per mesh: a small fraction of its stored extent.
   const eps = [];
@@ -281,6 +390,20 @@ async function positions(bytes, pose) {
       6,
     )} units`,
   );
+  if (widened && marginsPath) {
+    // What the finished model does (glue on), not what was asked: the
+    // texture bake projects through these exact positions.
+    const record = {};
+    for (let m = 0; m < info.meshes; m++) {
+      const id = rest.ids[m];
+      if (!widened.record[id]) continue;
+      record[id] = Array.from(
+        glued[m],
+        (x, v) => Math.round((x - unwidened[m][v]) * 1e6) / 1e6,
+      );
+    }
+    fs.writeFileSync(marginsPath, `${JSON.stringify(record)}\n`);
+  }
   fs.writeFileSync(outPath, out);
 })().catch((error) => {
   console.error(error);

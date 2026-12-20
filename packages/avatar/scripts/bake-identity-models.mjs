@@ -204,7 +204,8 @@ function bakeDeepTreeEchoTexture() {
 
 /**
  * Her own model: the same warp the texture was projected through, built into
- * her .moc3's mesh keyforms, so the rig moves her real shape directly.
+ * her .moc3's mesh keyforms, so the rig moves her real shape directly, with
+ * each mesh outline widened into an overlap margin over its neighbours.
  */
 function bakeDeepTreeEchoModel(groveDir) {
   const result = spawnSync(
@@ -215,6 +216,7 @@ function bakeDeepTreeEchoModel(groveDir) {
       join(miaraDir, "miara_pro_t03.moc3"),
       join(here, "likeness/deep-tree-echo.warp.json"),
       join(groveDir, "deep-tree-echo_t03.moc3"),
+      join(here, "likeness/deep-tree-echo.margins.json"),
     ],
     { encoding: "utf8" },
   );
@@ -253,6 +255,8 @@ async function main() {
   bakeMelodyTexture(melodyDir);
   bakeDeepTreeEchoTexture();
   bakeDeepTreeEchoModel(groveDir);
+  // Again, through her model's widened outlines (overlap margins).
+  bakeDeepTreeEchoTexture();
 
   if (existsSync(join(melodyDir, "mesh-map.json"))) {
     const tileMap = spawnSync(
