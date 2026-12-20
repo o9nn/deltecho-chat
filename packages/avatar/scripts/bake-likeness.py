@@ -107,6 +107,14 @@ def paint_closed_eyes(result, photo, closed, texel_ids, texel_parts, clear, fx, 
     # Everything the opaque eye meshes cover at rest; it all shows once
     # they fade, so it all takes closed-eye skin.
     covered = np.asarray(lid_img, dtype=bool)
+    # Plus wherever any mesh that fades with a blink (lashes, irises) is
+    # opaque at rest.
+    fading = np.isin(texel_ids, closed.get("fading", []))
+    opaque = fading & (result[ys, xs, 3] > 200)
+    if opaque.any():
+        splat = np.zeros((ph, pw), dtype=np.uint8)
+        splat[fy[opaque], fx[opaque]] = 255
+        covered |= np.asarray(Image.fromarray(splat).filter(ImageFilter.MaxFilter(3)), dtype=bool)
     region = np.asarray(lid_img.filter(ImageFilter.MaxFilter(5)), dtype=bool)
     closed_photo = photo[..., :3].copy()
     eyes = np.zeros((ph, pw), dtype=bool)
@@ -152,6 +160,11 @@ def paint_closed_eyes(result, photo, closed, texel_ids, texel_parts, clear, fx, 
     eye_part = texel_parts[np.isin(texel_ids, clear["opening"])]
     take = ~np.isin(texel_parts, np.unique(eye_part)) & covered[fy, fx]
     result[ys[take], xs[take], :3] = closed_photo[fy[take], fx[take]]
+    # Overlay meshes (shading on the face) move a little differently from
+    # the face skin, so a second copy of the closed eye on them drifts off
+    # the first. Clear them over the eyes; the face skin carries the eyes.
+    overlay = np.isin(texel_ids, closed.get("clearOverlays", [])) & covered[fy, fx]
+    result[ys[overlay], xs[overlay], 3] = 0
 
 
 def push_pull_fill(rgb: np.ndarray, known: np.ndarray) -> np.ndarray:

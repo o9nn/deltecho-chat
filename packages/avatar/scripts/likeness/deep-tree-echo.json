@@ -283,6 +283,16 @@
       "id": "legL930b",
       "miara": [0.14148, -0.4788],
       "photo": [684, 1900]
+    },
+    {
+      "id": "jawCornerR",
+      "miara": [-0.0483, 0.3544],
+      "photo": [535.0, 359.7]
+    },
+    {
+      "id": "neckCornerR",
+      "miara": [-0.0492, 0.3392],
+      "photo": [537.1, 353.7]
     }
   ],
   "anchors": [
@@ -468,20 +478,6 @@
         [420, 480],
         [432, 456]
       ]
-    },
-    {
-      "id": "lips",
-      "drawables": ["ArtMesh61", "ArtMesh62", "ArtMesh63"],
-      "polygon": [
-        [572, 318],
-        [584, 307],
-        [598, 305],
-        [612, 307],
-        [626, 317],
-        [613, 330],
-        [598, 335],
-        [583, 330]
-      ]
     }
   ],
   "darkOnly": [
@@ -521,7 +517,29 @@
             [325, 150]
           ]
         }
-      ]
+      ],
+      "fading": [
+        "ArtMesh36",
+        "ArtMesh37",
+        "ArtMesh38",
+        "ArtMesh39",
+        "ArtMesh40",
+        "ArtMesh41",
+        "ArtMesh42",
+        "ArtMesh43",
+        "ArtMesh44",
+        "ArtMesh45",
+        "ArtMesh46",
+        "ArtMesh47",
+        "ArtMesh48",
+        "ArtMesh49",
+        "ArtMesh50",
+        "ArtMesh51",
+        "ArtMesh52",
+        "ArtMesh53",
+        "ArtMesh54"
+      ],
+      "clearOverlays": ["ArtMesh60", "ArtMesh66", "ArtMesh67"]
     }
   }
 }
