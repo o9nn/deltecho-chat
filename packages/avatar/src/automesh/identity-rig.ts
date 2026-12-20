@@ -90,13 +90,13 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
   deform: { id: "deep-tree-echo", bands: [] },
   likeness: DEEP_TREE_ECHO_LIKENESS,
   parameterLimits: [
-    { id: "ParamAngleX", min: -14, max: 14 },
-    { id: "ParamAngleY", min: -12, max: 12 },
-    { id: "ParamAngleZ", min: -12, max: 12 },
-    { id: "ParamBodyAngleX", min: -6, max: 6 },
-    { id: "ParamBodyAngleZ", min: -5, max: 5 },
-    { id: "ParamBodyAngleX2", min: -6, max: 6 },
-    { id: "ParamBodyAngleZ2", min: -5, max: 5 },
+    { id: "ParamAngleX", min: -8, max: 8 },
+    { id: "ParamAngleY", min: -8, max: 8 },
+    { id: "ParamAngleZ", min: -8, max: 8 },
+    { id: "ParamBodyAngleX", min: -4, max: 4 },
+    { id: "ParamBodyAngleZ", min: -4, max: 4 },
+    { id: "ParamBodyAngleX2", min: -4, max: 4 },
+    { id: "ParamBodyAngleZ2", min: -4, max: 4 },
   ],
   // Her photo lids, lashes and eyes fade as she blinks (Miara's closing
   // lids would drag her open eyes down), uncovering the closed
