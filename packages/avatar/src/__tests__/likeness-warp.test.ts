@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import {
   applyLikenessWarp,
+  drawableFadeFactor,
   DEEP_TREE_ECHO_LIKENESS,
   transportLikenessWarp,
 } from "../automesh";
@@ -68,5 +69,27 @@ describe("transportLikenessWarp", () => {
       expect(positions[i]).toBeCloseTo(ex, 6);
       expect(positions[i + 1]).toBeCloseTo(ey, 6);
     }
+  });
+});
+
+describe("drawableFadeFactor", () => {
+  const fade = {
+    parameter: "ParamEyeLOpen",
+    drawables: ["ArtMesh46"],
+    visible: 0.8,
+    hidden: 0.25,
+  };
+
+  it("keeps the lid while the eye is open and hides it when closed", () => {
+    expect(drawableFadeFactor(fade, 1)).toBe(1);
+    expect(drawableFadeFactor(fade, 0.8)).toBe(1);
+    expect(drawableFadeFactor(fade, 0.25)).toBe(0);
+    expect(drawableFadeFactor(fade, 0)).toBe(0);
+  });
+
+  it("fades smoothly in between", () => {
+    const mid = drawableFadeFactor(fade, 0.525);
+    expect(mid).toBeCloseTo(0.5, 5);
+    expect(drawableFadeFactor(fade, 0.4)).toBeLessThan(mid);
   });
 });

@@ -143,6 +143,8 @@ export {
   DEEP_TREE_ECHO_IDENTITY_RIG,
   MELODY_IDENTITY_RIG,
   resolveIdentityRig,
+  drawableFadeFactor,
+  type DrawableFade,
   type IdentityRig,
   type IdentityRigId,
   type IdentityMotionSlot,

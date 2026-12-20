@@ -33,6 +33,7 @@ import {
   applyLikenessWarp,
   applyMeshDeform,
   transportLikenessWarp,
+  drawableFadeFactor,
   applyPhysicsRetarget,
   figureFromDrawables,
   isEnvironmentDrawable,
@@ -120,6 +121,7 @@ interface Live2DModel {
           positions?: Array<ArrayLike<number>>;
           indices?: Array<ArrayLike<number>>;
           vertexIndices?: Array<ArrayLike<number>>;
+          opacities?: Float32Array | number[];
         };
       };
     };
@@ -1934,6 +1936,25 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         } else {
           applyLikenessWarp(positions, likeness.warp);
         }
+      }
+    }
+    this.applyDrawableFades(ids);
+  }
+
+  private applyDrawableFades(ids: readonly string[]): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    const opacities = core?.getModel?.()?.drawables?.opacities;
+    if (!fades?.length || !core || !opacities) return;
+    for (const fade of fades) {
+      const factor = drawableFadeFactor(
+        fade,
+        core.getParameterValueById(fade.parameter),
+      );
+      if (factor >= 1) continue;
+      for (const id of fade.drawables) {
+        const index = ids.indexOf(id);
+        if (index >= 0) opacities[index] *= factor;
       }
     }
   }

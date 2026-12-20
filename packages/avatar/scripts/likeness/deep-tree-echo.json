@@ -496,6 +496,32 @@
   ],
   "lidsClearOver": {
     "lids": ["ArtMesh36", "ArtMesh41", "ArtMesh46"],
-    "opening": ["ArtMesh45", "ArtMesh54"]
+    "opening": ["ArtMesh45", "ArtMesh54"],
+    "closedEyes": {
+      "image": "frontend/static/images/avatar/identities/deep-tree-echo-eyes-closed.webp",
+      "offset": [150, 100],
+      "eyes": [
+        {
+          "photo": [
+            [537, 239],
+            [580, 243]
+          ],
+          "source": [
+            [209, 151],
+            [252, 155]
+          ]
+        },
+        {
+          "photo": [
+            [614, 243],
+            [658, 240]
+          ],
+          "source": [
+            [286, 152],
+            [325, 150]
+          ]
+        }
+      ]
+    }
   }
 }

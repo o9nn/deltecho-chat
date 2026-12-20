@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 PACKAGES = HERE.parents[1]
@@ -84,6 +84,74 @@ def bilinear(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     top = img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx
     bottom = img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx
     return top * (1 - fy) + bottom * fy
+
+
+
+def paint_closed_eyes(result, photo, closed, texel_ids, texel_parts, clear, fx, fy, ys, xs, warped, tri_ids, to_photo, pw, ph):
+    """Paint the skin a blink uncovers with her own closed eyes.
+
+    The photo has no closed-eye skin, so it comes from a reference frame of
+    her with closed eyes. Each eye is mapped by a similarity transform from
+    its corners in the photo to its lash line in the frame, composited into
+    the photo and blended seamlessly into the surrounding skin (the colour
+    difference along the edge is spread smoothly inward). Only skin the opaque
+    eye meshes cover at rest takes it, so her open eyes stay exactly the
+    photo; the renderer fades those eye meshes as she blinks.
+    """
+    source = np.asarray(Image.open(PACKAGES / closed["image"]).convert("RGB"), dtype=np.float64)
+    offset = np.asarray(closed.get("offset", [0, 0]), dtype=np.float64)
+    lid_img = Image.new("L", (pw, ph), 0)
+    lid_draw = ImageDraw.Draw(lid_img)
+    for t in np.nonzero(np.isin(tri_ids, clear["lids"] + clear["opening"]))[0]:
+        lid_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+    # Everything the opaque eye meshes cover at rest; it all shows once
+    # they fade, so it all takes closed-eye skin.
+    covered = np.asarray(lid_img, dtype=bool)
+    region = np.asarray(lid_img.filter(ImageFilter.MaxFilter(5)), dtype=bool)
+    closed_photo = photo[..., :3].copy()
+    eyes = np.zeros((ph, pw), dtype=bool)
+    for eye in closed["eyes"]:
+        p0, p1 = (np.asarray(q, dtype=np.float64) for q in eye["photo"])
+        s0, s1 = (np.asarray(q, dtype=np.float64) - offset for q in eye["source"])
+        m = complex(*(s1 - s0)) / complex(*(p1 - p0))  # rotation and scale
+        span = np.hypot(*(p1 - p0))
+        centre = (p0 + p1) / 2
+        pad = int(span)
+        y0, y1 = max(int(centre[1]) - pad, 0), min(int(centre[1]) + pad, ph)
+        x0, x1 = max(int(centre[0]) - pad, 0), min(int(centre[0]) + pad, pw)
+        gy, gx = np.mgrid[y0:y1, x0:x1]
+        z = ((gx - p0[0]) + 1j * (gy - p0[1])) * m
+        frame = bilinear(source, (s0[0] + z.real).ravel(), (s0[1] + z.imag).ravel())[:, :3].reshape(y1 - y0, x1 - x0, 3)
+        # Her face tattoo and hair in the frame are bluer than skin: fill
+        # them from the frame's own skin.
+        skin = frame[..., 0] > frame[..., 2] + 8
+        frame = push_pull_fill(frame, skin)
+        # Just the eye: an ellipse along the corners, so the frame's cheek
+        # (its own tattoo, freckles and hair edge) stays out.
+        u = (gx - centre[0]) + 1j * (gy - centre[1])
+        u = u / complex(*(p1 - p0)) * span  # rotate onto the eye axis
+        ellipse = (u.real / (0.62 * span)) ** 2 + (u.imag / (0.36 * span)) ** 2 <= 1
+        inner = region[y0:y1, x0:x1] & ellipse
+        grown = np.asarray(Image.fromarray(inner.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5)), dtype=bool)
+        edge = grown & ~inner
+        diff = push_pull_fill(photo[y0:y1, x0:x1, :3] - frame, edge)
+        blended = np.clip(frame + diff, 0, 255)
+        closed_photo[y0:y1, x0:x1][inner] = blended[inner]
+        eyes[y0:y1, x0:x1] |= inner
+    # Around the eyes, the rest of the covered skin is filled smoothly from
+    # the photo's skin outside it.
+    rows, cols = np.nonzero(covered)
+    if rows.size:
+        pad = 12
+        y0, y1 = max(rows.min() - pad, 0), min(rows.max() + pad + 1, ph)
+        x0, x1 = max(cols.min() - pad, 0), min(cols.max() + pad + 1, pw)
+        known = ~covered[y0:y1, x0:x1] | eyes[y0:y1, x0:x1]
+        filled = push_pull_fill(closed_photo[y0:y1, x0:x1], known)
+        rest = covered[y0:y1, x0:x1] & ~eyes[y0:y1, x0:x1]
+        closed_photo[y0:y1, x0:x1][rest] = filled[rest]
+    eye_part = texel_parts[np.isin(texel_ids, clear["opening"])]
+    take = ~np.isin(texel_parts, np.unique(eye_part)) & covered[fy, fx]
+    result[ys[take], xs[take], :3] = closed_photo[fy[take], fx[take]]
 
 
 def push_pull_fill(rgb: np.ndarray, known: np.ndarray) -> np.ndarray:
@@ -328,6 +396,10 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         opening = np.array(opening_img, dtype=bool)
         lid = np.isin(tri_ids[tri], clear["lids"]) & opening[fy, fx]
         result[ys[lid], xs[lid], 3] = 0
+
+        closed = clear.get("closedEyes")
+        if closed:
+            paint_closed_eyes(result, photo, closed, tri_ids[tri], tri_part[tri], clear, fx, fy, ys, xs, warped, tri_ids, to_photo, pw, ph)
 
     # Lash meshes slide over the eye when it closes: keep only their
     # dark pixels (the lash line) so a blink moves her lashes over smooth

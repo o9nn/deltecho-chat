@@ -34,6 +34,26 @@ export type ParameterLimit = {
   readonly max: number;
 };
 
+/**
+ * Fade drawables as a parameter moves from `visible` toward `hidden`: a
+ * photo lid that would drag the open eye down fades as the eye closes,
+ * uncovering the baked closed eye beneath.
+ */
+export type DrawableFade = {
+  readonly parameter: string;
+  readonly drawables: readonly string[];
+  readonly visible: number;
+  readonly hidden: number;
+};
+
+/** Opacity factor for a parameter value: 1 at `visible`, 0 at `hidden`, smooth between. */
+export function drawableFadeFactor(fade: DrawableFade, value: number): number {
+  const span = fade.visible - fade.hidden;
+  if (span === 0) return 1;
+  const t = Math.min(1, Math.max(0, (value - fade.hidden) / span));
+  return t * t * (3 - 2 * t);
+}
+
 export type IdentityRig = {
   readonly id: IdentityRigId;
   readonly deform: MeshDeformProfile;
@@ -41,6 +61,8 @@ export type IdentityRig = {
   readonly likeness?: LikenessProfile;
   /** Applied after motions, focus and physics, before vertices are computed. */
   readonly parameterLimits?: readonly ParameterLimit[];
+  /** Drawables faded by a live parameter after vertices are computed. */
+  readonly drawableFades?: readonly DrawableFade[];
   /** Gestures this identity's own motion files implement, by slot. */
   readonly motions?: Readonly<
     Partial<Record<AvatarMotion, IdentityMotionSlot>>
@@ -75,6 +97,44 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
     { id: "ParamBodyAngleZ", min: -5, max: 5 },
     { id: "ParamBodyAngleX2", min: -6, max: 6 },
     { id: "ParamBodyAngleZ2", min: -5, max: 5 },
+  ],
+  // Her photo lids, lashes and eyes fade as she blinks (Miara's closing
+  // lids would drag her open eyes down), uncovering the closed
+  // eyes baked beneath (likeness/deep-tree-echo.json, closedEyes).
+  drawableFades: [
+    {
+      parameter: "ParamEyeROpen",
+      drawables: [
+        "ArtMesh36",
+        "ArtMesh37",
+        "ArtMesh38",
+        "ArtMesh39",
+        "ArtMesh40",
+        "ArtMesh41",
+        "ArtMesh42",
+        "ArtMesh43",
+        "ArtMesh44",
+        "ArtMesh45",
+      ],
+      visible: 0.8,
+      hidden: 0.25,
+    },
+    {
+      parameter: "ParamEyeLOpen",
+      drawables: [
+        "ArtMesh46",
+        "ArtMesh47",
+        "ArtMesh48",
+        "ArtMesh49",
+        "ArtMesh50",
+        "ArtMesh51",
+        "ArtMesh52",
+        "ArtMesh53",
+        "ArtMesh54",
+      ],
+      visible: 0.8,
+      hidden: 0.25,
+    },
   ],
   // Her motions: scripts/likeness/deep-tree-echo-motions.py.
   motions: {
