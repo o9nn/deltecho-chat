@@ -373,6 +373,12 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private originalCoreUpdate: (() => void) | null = null;
   /** Per drawable: rest-pose vertices and their likeness-warp displacement. */
   private likenessRest: Array<LikenessRestEntry | null> | null = null;
+  /**
+   * Fade parameter values as the frame's vertices were computed. Cubism
+   * restores its saved parameters right after updating, so they must be
+   * read inside the core update, not after it.
+   */
+  private fadeValues: number[] = [];
   private physicsSnapshot: PhysicsRigSnapshot | null = null;
 
   /**
@@ -1813,6 +1819,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.originalCoreUpdate = core.update.bind(core);
       core.update = () => {
         this.enforceIdentityParameters();
+        this.captureFadeValues();
         this.originalCoreUpdate?.();
       };
     }
@@ -1946,17 +1953,29 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     const core = this.model?.internalModel?.coreModel;
     const opacities = core?.getModel?.()?.drawables?.opacities;
     if (!fades?.length || !core || !opacities) return;
-    for (const fade of fades) {
+    fades.forEach((fade, k) => {
       const factor = drawableFadeFactor(
         fade,
-        core.getParameterValueById(fade.parameter),
+        this.fadeValues[k] ?? core.getParameterValueById(fade.parameter),
       );
-      if (factor >= 1) continue;
+      if (factor >= 1) return;
       for (const id of fade.drawables) {
         const index = ids.indexOf(id);
         if (index >= 0) opacities[index] *= factor;
       }
+    });
+  }
+
+  private captureFadeValues(): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    if (!fades?.length || !core) {
+      this.fadeValues = [];
+      return;
     }
+    this.fadeValues = fades.map((fade) =>
+      core.getParameterValueById(fade.parameter),
+    );
   }
 
   private getPhysicsRig(): PhysicsRigLike | null {
