@@ -544,5 +544,19 @@
       ],
       "clearOverlays": ["ArtMesh60", "ArtMesh66", "ArtMesh67"]
     }
-  }
+  },
+  "featherEdges": [
+    {
+      "drawable": "ArtMesh70",
+      "under": [
+        "ArtMesh75",
+        "ArtMesh78",
+        "ArtMesh137",
+        "ArtMesh133",
+        "ArtMesh134"
+      ],
+      "width": 10,
+      "below": 300
+    }
+  ]
 }

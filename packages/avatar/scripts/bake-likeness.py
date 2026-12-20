@@ -401,6 +401,24 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         filled = push_pull_fill(photo[y0:y1, x0:x1, :3], visible[y0:y1, x0:x1])
         result[ys[sel], xs[sel], :3] = filled[fy[sel] - y0, fx[sel] - x0]
 
+    # Feather a mesh's lower edge (her face over the neck) so a head turn
+    # blends the chin into the neck instead of stepping; the meshes beneath
+    # take the photo there, so at rest nothing changes.
+    for feather in cfg.get("featherEdges", []):
+        edge_img = Image.new("L", (pw, ph), 0)
+        edge_draw = ImageDraw.Draw(edge_img)
+        for t in np.nonzero(np.isin(tri_ids, [feather["drawable"]]))[0]:
+            edge_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+        width = float(feather.get("width", 10))
+        inside = np.asarray(edge_img, dtype=bool)
+        soft = np.asarray(edge_img.filter(ImageFilter.GaussianBlur(width / 2)), dtype=np.float64) / 255
+        weight = np.clip((soft - 0.5) / 0.5, 0, 1)
+        band = inside & (weight < 1) & (np.arange(ph)[:, None] >= feather.get("below", 0))
+        own = (tri_ids[tri] == feather["drawable"]) & band[fy, fx]
+        result[ys[own], xs[own], 3] *= weight[fy[own], fx[own]]
+        under = np.isin(tri_ids[tri], feather.get("under", [])) & band[fy, fx]
+        result[ys[under], xs[under], :3] = photo[fy[under], fx[under], :3]
+
     # Eyelids slide down over the eye when it closes. Where a lid lay over
     # her open eye at rest it would drag the eye down with it, so it goes
     # transparent there (the eye meshes beneath show the photo instead); the
