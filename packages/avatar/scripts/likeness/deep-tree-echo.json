@@ -110,9 +110,39 @@
       "photo": [275, 930]
     },
     {
+      "id": "handROut",
+      "miara": [-0.18912, 0.09888],
+      "photo": [206, 955]
+    },
+    {
+      "id": "handRTopOut",
+      "miara": [-0.17984, 0.11744],
+      "photo": [226, 884]
+    },
+    {
+      "id": "handRIn",
+      "miara": [-0.13344, 0.10352],
+      "photo": [310, 952]
+    },
+    {
+      "id": "handRBottom",
+      "miara": [-0.16824, 0.07568],
+      "photo": [266, 1010]
+    },
+    {
       "id": "handL",
       "miara": [0.1728, 0.1476],
       "photo": [835, 1000]
+    },
+    {
+      "id": "forearmLTop",
+      "miara": [0.13568, 0.18008],
+      "photo": [839, 880]
+    },
+    {
+      "id": "forearmLBottom",
+      "miara": [0.13568, 0.15456],
+      "photo": [772, 880]
     },
     {
       "id": "waistR",
@@ -253,6 +283,16 @@
       "id": "legL930b",
       "miara": [0.14148, -0.4788],
       "photo": [684, 1900]
+    },
+    {
+      "id": "jawCornerR",
+      "miara": [-0.0483, 0.3544],
+      "photo": [535.0, 359.7]
+    },
+    {
+      "id": "neckCornerR",
+      "miara": [-0.0492, 0.3392],
+      "photo": [536.7, 341.3]
     }
   ],
   "anchors": [
@@ -288,13 +328,259 @@
       "ArtMesh77_Skinning",
       "PartChestClothLRotation",
       "PartChestClothRRotation"
-    ],
-    "features": ["PartEye", "PartBrow", "PartMouth"],
-    "faceSkin": ["PartFace"]
+    ]
   },
-  "eyeBoxes": [
-    [552, 243, 24, 13],
-    [642, 246, 24, 13]
+  "keepOfficial": ["ArtMesh64", "ArtMesh65"],
+  "regions": [
+    {
+      "id": "armScreenLeft",
+      "parts": ["PartArmR"],
+      "polygon": [
+        [400, 452],
+        [366, 440],
+        [344, 480],
+        [333, 520],
+        [329, 560],
+        [323, 600],
+        [313, 640],
+        [305, 680],
+        [294, 720],
+        [271, 760],
+        [260, 800],
+        [256, 840],
+        [233, 880],
+        [229, 920],
+        [214, 960],
+        [222, 1000],
+        [245, 1024],
+        [296, 1024],
+        [309, 1000],
+        [315, 960],
+        [312, 920],
+        [312, 880],
+        [327, 840],
+        [346, 800],
+        [355, 760],
+        [367, 720],
+        [381, 680],
+        [394, 640],
+        [408, 600],
+        [412, 560],
+        [415, 520],
+        [420, 480],
+        [432, 456]
+      ]
+    },
+    {
+      "id": "armScreenRight",
+      "parts": ["PartArmL", "PartHandL"],
+      "polygon": [
+        [700, 455],
+        [735, 440],
+        [776, 480],
+        [786, 520],
+        [787, 560],
+        [784, 600],
+        [789, 640],
+        [794, 680],
+        [799, 720],
+        [815, 760],
+        [828, 800],
+        [835, 840],
+        [839, 880],
+        [847, 920],
+        [867, 960],
+        [871, 1000],
+        [874, 1040],
+        [870, 1062],
+        [815, 1062],
+        [812, 1040],
+        [808, 1000],
+        [797, 960],
+        [791, 920],
+        [772, 880],
+        [756, 840],
+        [743, 800],
+        [723, 760],
+        [691, 720],
+        [705, 680],
+        [705, 640],
+        [708, 600],
+        [712, 560],
+        [715, 520],
+        [712, 480]
+      ]
+    },
+    {
+      "id": "fistScreenLeft",
+      "drawables": [
+        "ArtMesh110",
+        "ArtMesh111",
+        "ArtMesh112",
+        "ArtMesh113",
+        "ArtMesh114",
+        "ArtMesh115",
+        "ArtMesh121"
+      ],
+      "polygon": [
+        [228, 878],
+        [302, 872],
+        [316, 930],
+        [314, 988],
+        [300, 1022],
+        [240, 1024],
+        [214, 994],
+        [210, 935]
+      ]
+    },
+    {
+      "id": "fistScreenRight",
+      "drawables": [
+        "ArtMesh10",
+        "ArtMesh11",
+        "ArtMesh12",
+        "ArtMesh13",
+        "ArtMesh14",
+        "ArtMesh15",
+        "ArtMesh19",
+        "ArtMesh23"
+      ],
+      "polygon": [
+        [800, 925],
+        [860, 920],
+        [874, 975],
+        [874, 1040],
+        [866, 1062],
+        [815, 1062],
+        [805, 1020],
+        [795, 960]
+      ]
+    },
+    {
+      "id": "upperArmScreenLeft",
+      "drawables": ["ArtMesh122"],
+      "polygon": [
+        [400, 452],
+        [366, 440],
+        [344, 480],
+        [333, 520],
+        [329, 560],
+        [323, 600],
+        [313, 640],
+        [305, 680],
+        [300, 712],
+        [372, 712],
+        [381, 680],
+        [394, 640],
+        [408, 600],
+        [412, 560],
+        [415, 520],
+        [420, 480],
+        [432, 456]
+      ]
+    }
   ],
-  "keepOfficial": ["ArtMesh64", "ArtMesh65"]
+  "darkOnly": [
+    "ArtMesh37",
+    "ArtMesh38",
+    "ArtMesh39",
+    "ArtMesh40",
+    "ArtMesh47",
+    "ArtMesh48",
+    "ArtMesh49",
+    "ArtMesh50"
+  ],
+  "lidsClearOver": {
+    "lids": ["ArtMesh36", "ArtMesh41", "ArtMesh46"],
+    "opening": ["ArtMesh45", "ArtMesh54"],
+    "closedEyes": {
+      "image": "frontend/static/images/avatar/identities/deep-tree-echo-eyes-closed.webp",
+      "offset": [150, 100],
+      "eyes": [
+        {
+          "photo": [
+            [537, 239],
+            [580, 243]
+          ],
+          "source": [
+            [209, 151],
+            [252, 155]
+          ]
+        },
+        {
+          "photo": [
+            [614, 243],
+            [658, 240]
+          ],
+          "source": [
+            [286, 152],
+            [325, 150]
+          ]
+        }
+      ],
+      "fading": [
+        "ArtMesh36",
+        "ArtMesh37",
+        "ArtMesh38",
+        "ArtMesh39",
+        "ArtMesh40",
+        "ArtMesh41",
+        "ArtMesh42",
+        "ArtMesh43",
+        "ArtMesh44",
+        "ArtMesh45",
+        "ArtMesh46",
+        "ArtMesh47",
+        "ArtMesh48",
+        "ArtMesh49",
+        "ArtMesh50",
+        "ArtMesh51",
+        "ArtMesh52",
+        "ArtMesh53",
+        "ArtMesh54",
+        "ArtMesh55",
+        "ArtMesh56",
+        "ArtMesh57"
+      ],
+      "clearOverlays": ["ArtMesh60", "ArtMesh66", "ArtMesh67"]
+    }
+  },
+  "featherEdges": [
+    {
+      "drawable": "ArtMesh70",
+      "under": [
+        "ArtMesh75",
+        "ArtMesh78",
+        "ArtMesh137",
+        "ArtMesh133",
+        "ArtMesh134"
+      ],
+      "width": 10,
+      "below": 300
+    },
+    {
+      "drawable": "ArtMesh59",
+      "under": ["ArtMesh70"],
+      "width": 6,
+      "below": 0
+    },
+    {
+      "drawable": "ArtMesh60",
+      "under": ["ArtMesh70"],
+      "width": 6,
+      "below": 0
+    },
+    {
+      "drawable": "ArtMesh66",
+      "under": ["ArtMesh70"],
+      "width": 6,
+      "below": 0
+    },
+    {
+      "drawable": "ArtMesh67",
+      "under": ["ArtMesh70"],
+      "width": 6,
+      "below": 0
+    }
+  ]
 }

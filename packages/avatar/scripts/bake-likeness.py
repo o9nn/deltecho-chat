@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 PACKAGES = HERE.parents[1]
@@ -86,27 +86,121 @@ def bilinear(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bottom * fy
 
 
-def gaussian_blur(img: np.ndarray, sigma: float) -> np.ndarray:
-    radius = int(3 * sigma)
-    kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
-    kernel /= kernel.sum()
-    out = img.astype(np.float64)
-    for axis in (0, 1):
-        pad = [(0, 0)] * out.ndim
-        pad[axis] = (radius, radius)
-        padded = np.pad(out, pad, mode="edge")
-        acc = np.zeros_like(out)
-        for offset, weight in enumerate(kernel):
-            acc += weight * np.take(padded, range(offset, offset + out.shape[axis]), axis=axis)
-        out = acc
-    return out
+
+def paint_closed_eyes(result, photo, closed, texel_ids, texel_parts, clear, fx, fy, ys, xs, warped, tri_ids, to_photo, pw, ph):
+    """Paint the skin a blink uncovers with her own closed eyes.
+
+    The photo has no closed-eye skin, so it comes from a reference frame of
+    her with closed eyes. Each eye is mapped by a similarity transform from
+    its corners in the photo to its lash line in the frame, composited into
+    the photo and blended seamlessly into the surrounding skin (the colour
+    difference along the edge is spread smoothly inward). Only skin the opaque
+    eye meshes cover at rest takes it, so her open eyes stay exactly the
+    photo; the renderer fades those eye meshes as she blinks.
+    """
+    source = np.asarray(Image.open(PACKAGES / closed["image"]).convert("RGB"), dtype=np.float64)
+    offset = np.asarray(closed.get("offset", [0, 0]), dtype=np.float64)
+    lid_img = Image.new("L", (pw, ph), 0)
+    lid_draw = ImageDraw.Draw(lid_img)
+    for t in np.nonzero(np.isin(tri_ids, clear["lids"] + clear["opening"]))[0]:
+        lid_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+    # Everything the opaque eye meshes cover at rest; it all shows once
+    # they fade, so it all takes closed-eye skin.
+    covered = np.asarray(lid_img, dtype=bool)
+    # Plus wherever any mesh that fades with a blink (lashes, irises) is
+    # opaque at rest.
+    fading = np.isin(texel_ids, closed.get("fading", []))
+    opaque = fading & (result[ys, xs, 3] > 200)
+    if opaque.any():
+        splat = np.zeros((ph, pw), dtype=np.uint8)
+        splat[fy[opaque], fx[opaque]] = 255
+        covered |= np.asarray(Image.fromarray(splat).filter(ImageFilter.MaxFilter(3)), dtype=bool)
+    region = np.asarray(lid_img.filter(ImageFilter.MaxFilter(5)), dtype=bool)
+    closed_photo = photo[..., :3].copy()
+    eyes = np.zeros((ph, pw), dtype=bool)
+    for eye in closed["eyes"]:
+        p0, p1 = (np.asarray(q, dtype=np.float64) for q in eye["photo"])
+        s0, s1 = (np.asarray(q, dtype=np.float64) - offset for q in eye["source"])
+        m = complex(*(s1 - s0)) / complex(*(p1 - p0))  # rotation and scale
+        span = np.hypot(*(p1 - p0))
+        centre = (p0 + p1) / 2
+        pad = int(span)
+        y0, y1 = max(int(centre[1]) - pad, 0), min(int(centre[1]) + pad, ph)
+        x0, x1 = max(int(centre[0]) - pad, 0), min(int(centre[0]) + pad, pw)
+        gy, gx = np.mgrid[y0:y1, x0:x1]
+        z = ((gx - p0[0]) + 1j * (gy - p0[1])) * m
+        frame = bilinear(source, (s0[0] + z.real).ravel(), (s0[1] + z.imag).ravel())[:, :3].reshape(y1 - y0, x1 - x0, 3)
+        # Her face tattoo and hair in the frame are bluer than skin: fill
+        # them from the frame's own skin.
+        skin = frame[..., 0] > frame[..., 2] + 8
+        frame = push_pull_fill(frame, skin)
+        # Just the eye: an ellipse along the corners, so the frame's cheek
+        # (its own tattoo, freckles and hair edge) stays out.
+        u = (gx - centre[0]) + 1j * (gy - centre[1])
+        u = u / complex(*(p1 - p0)) * span  # rotate onto the eye axis
+        ellipse = (u.real / (0.62 * span)) ** 2 + (u.imag / (0.36 * span)) ** 2 <= 1
+        inner = region[y0:y1, x0:x1] & ellipse
+        grown = np.asarray(Image.fromarray(inner.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5)), dtype=bool)
+        edge = grown & ~inner
+        diff = push_pull_fill(photo[y0:y1, x0:x1, :3] - frame, edge)
+        blended = np.clip(frame + diff, 0, 255)
+        closed_photo[y0:y1, x0:x1][inner] = blended[inner]
+        eyes[y0:y1, x0:x1] |= inner
+    # Around the eyes, the rest of the covered skin is filled smoothly from
+    # the photo's skin outside it.
+    rows, cols = np.nonzero(covered)
+    if rows.size:
+        pad = 12
+        y0, y1 = max(rows.min() - pad, 0), min(rows.max() + pad + 1, ph)
+        x0, x1 = max(cols.min() - pad, 0), min(cols.max() + pad + 1, pw)
+        known = ~covered[y0:y1, x0:x1] | eyes[y0:y1, x0:x1]
+        filled = push_pull_fill(closed_photo[y0:y1, x0:x1], known)
+        rest = covered[y0:y1, x0:x1] & ~eyes[y0:y1, x0:x1]
+        closed_photo[y0:y1, x0:x1][rest] = filled[rest]
+    eye_part = texel_parts[np.isin(texel_ids, clear["opening"])]
+    # Keep a thin rim of the photo under the eye meshes' edges, where their
+    # anti-aliased border blends with what lies beneath.
+    inner = np.asarray(Image.fromarray(covered.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5)), dtype=bool)
+    # Only the eyes themselves change; around them the photo is the right
+    # skin (and matches what a turned head reveals at the eye meshes' edges).
+    take = ~np.isin(texel_parts, np.unique(eye_part)) & inner[fy, fx] & eyes[fy, fx]
+    result[ys[take], xs[take], :3] = closed_photo[fy[take], fx[take]]
+    # Overlay meshes (shading on the face) move a little differently from
+    # the face skin, so a second copy of the closed eye on them drifts off
+    # the first. Clear them over the eyes; the face skin carries the eyes.
+    overlay = np.isin(texel_ids, closed.get("clearOverlays", [])) & covered[fy, fx]
+    result[ys[overlay], xs[overlay], 3] = 0
 
 
-def masked_blur(rgba: np.ndarray, keep: np.ndarray, sigma: float) -> np.ndarray:
-    """Normalized-convolution fill: blur only `keep` pixels, renormalize."""
-    num = gaussian_blur(rgba[..., :3] * keep[..., None], sigma)
-    den = gaussian_blur(keep.astype(np.float64), sigma)
-    return num / np.maximum(den[..., None], 1e-4)
+def push_pull_fill(rgb: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """Fill unknown pixels from known ones through an image pyramid, so large
+    hidden regions take the colors around them (a part's own surroundings)."""
+    levels = [(rgb * known[..., None], known.astype(np.float64))]
+    while min(levels[-1][1].shape) > 1:
+        color, weight = levels[-1]
+        h, w = weight.shape
+        ph, pw = h + (h & 1), w + (w & 1)
+        color = np.pad(color, ((0, ph - h), (0, pw - w), (0, 0)))
+        weight = np.pad(weight, ((0, ph - h), (0, pw - w)))
+        levels.append((
+            color.reshape(ph // 2, 2, pw // 2, 2, -1).sum((1, 3)),
+            weight.reshape(ph // 2, 2, pw // 2, 2).sum((1, 3)),
+        ))
+    color, weight = levels[-1]
+    filled = color / np.maximum(weight, 1e-9)[..., None]
+    for color, weight in reversed(levels[:-1]):
+        h, w = weight.shape
+        up = np.repeat(np.repeat(filled, 2, 0), 2, 1)[:h, :w]
+        own = color / np.maximum(weight, 1e-9)[..., None]
+        filled = np.where(weight[..., None] > 0, own, up)
+    # Relax the fill toward a smooth membrane so it has no pyramid blocks;
+    # known pixels stay fixed.
+    unknown = ~known
+    for _ in range(80):
+        padded = np.pad(filled, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        mean = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+        filled[unknown] = mean[unknown]
+    return filled
 
 
 def pose_model(cfg: dict, workdir: Path) -> dict:
@@ -152,7 +246,9 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
     # Rasterize every ArtMesh triangle into atlas space (Cubism V runs bottom-up).
     label = Image.new("I", (width, height), 0)
     draw = ImageDraw.Draw(label)
-    tri_uv, tri_pos, tri_group, tri_drawable = [], [], [], []
+    tri_uv, tri_pos, tri_group, tri_drawable, tri_part = [], [], [], [], []
+    part_index: dict[str, int] = {}
+    drawn = []
     for drawable in pose:
         group = group_of(drawable.get("parts", []))
         # Additive / multiplicative meshes are Miara's highlights and shadows;
@@ -163,12 +259,18 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         uv_px = np.stack([uv[:, 0] * width, (1 - uv[:, 1]) * height], 1)
         pos = np.array(drawable["positions"], dtype=np.float64).reshape(-1, 2)
         idx = drawable["indices"]
+        # The innermost Cubism part is what moves a mesh as one piece.
+        part = part_index.setdefault((drawable.get("parts") or ["?"])[0], len(part_index))
+        first = len(tri_uv)
         for a, b, c in zip(idx[0::3], idx[1::3], idx[2::3]):
             tri_uv.append(uv_px[[a, b, c]])
             tri_pos.append(pos[[a, b, c]])
             tri_group.append(group)
             tri_drawable.append(drawable["id"])
+            tri_part.append(part)
             draw.polygon([tuple(p) for p in uv_px[[a, b, c]]], fill=len(tri_uv))
+        if drawable.get("visible", True) and drawable.get("opacity", 1) > 0.01:
+            drawn.append((drawable.get("renderOrder", 0), first, len(tri_uv)))
     owner = np.array(label, dtype=np.int64) - 1
     # Pad islands so texture filtering at mesh edges never pulls in transparent
     # texels; barycentrics extrapolate cleanly past the triangle edge.
@@ -207,18 +309,142 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
     result = np.zeros_like(official)
     result[ys, xs] = sample
 
-    # Face skin: hide the photo's open eyes so blinks reveal skin, not eyes.
-    face_skin = np.asarray(tri_group)[tri] == "faceSkin"
-    if face_skin.any() and cfg.get("eyeBoxes"):
-        yy, xx = np.mgrid[0:ph, 0:pw]
-        eye_mask = np.zeros((ph, pw), dtype=bool)
-        for cx, cy, rx, ry in cfg["eyeBoxes"]:
-            eye_mask |= ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1
-        filled = masked_blur(photo, (photo[..., 3] > 128) & ~eye_mask, 6.0)
-        fx = np.clip(px[face_skin], 0, pw - 1).astype(np.int64)
-        fy = np.clip(py[face_skin], 0, ph - 1).astype(np.int64)
-        in_eye = eye_mask[fy, fx]
-        result[ys[face_skin][in_eye], xs[face_skin][in_eye], :3] = filled[fy[in_eye], fx[in_eye]]
+    # Which part is frontmost at each photo pixel at rest (draw order).
+    top = Image.new("I", (pw, ph), 0)
+    top_draw = ImageDraw.Draw(top)
+    to_photo = lambda q: (  # noqa: E731
+        (q[0] - place["originX"]) / place["unitsPerPx"],
+        (place["originY"] - q[1]) / place["unitsPerPx"],
+    )
+    tri_part = np.asarray(tri_part)
+    tri_ids = np.asarray(tri_drawable)
+    # Regions: photo outlines owned by limb parts or by specific meshes
+    # (a hand inside its arm). Members keep only pixels inside the outline;
+    # inside it, wherever a member lies beneath, the photo shows the member,
+    # so it is frontmost and meshes drawn over it go transparent there.
+    # Without this, Miara's sleeve cloth (which lay over the hip at rest) or
+    # the torso in front of the arm would carry limb pixels and stay behind
+    # when the limb moves.
+    regions = []
+    for region in cfg.get("regions", []):
+        parts = [part_index[p] for p in region.get("parts", []) if p in part_index]
+        member = np.isin(tri_part, parts) | np.isin(tri_ids, region.get("drawables", []))
+        outline = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(outline).polygon([tuple(q) for q in region["polygon"]], fill=1)
+        regions.append((member, np.array(outline, dtype=bool)))
+    trimmed = np.zeros(len(tri_part), dtype=bool)
+    for member, _ in regions:
+        trimmed |= member
+
+    # Frontmost triangle at each photo pixel at rest, with and without the
+    # trimmed limb meshes (which are transparent outside their outlines).
+    top_img = Image.new("I", (pw, ph), 0)
+    under_img = Image.new("I", (pw, ph), 0)
+    top_draw, under_draw = ImageDraw.Draw(top_img), ImageDraw.Draw(under_img)
+    for _, first, last in sorted(drawn):
+        for t in range(first, last):
+            shape = [to_photo(q) for q in warped[t]]
+            top_draw.polygon(shape, fill=t + 1)
+            if not trimmed[t]:
+                under_draw.polygon(shape, fill=t + 1)
+    top = np.array(top_img, dtype=np.int64) - 1
+    under = np.array(under_img, dtype=np.int64) - 1
+    covers = []
+    for member, mask in regions:
+        outside = (top >= 0) & member[np.maximum(top, 0)] & ~mask
+        top[outside] = under[outside]
+        cover_img = Image.new("I", (pw, ph), 0)
+        cover_draw = ImageDraw.Draw(cover_img)
+        for _, first, last in sorted(drawn):
+            for t in range(first, last):
+                if member[t]:
+                    cover_draw.polygon([to_photo(q) for q in warped[t]], fill=t + 1)
+        cover = np.array(cover_img, dtype=np.int64) - 1
+        here = mask & (cover >= 0)
+        top[here] = cover[here]
+        covers.append((member, here))
+
+    texel_tri_member = lambda member: member[tri]  # noqa: E731
+    fx = np.clip(np.round(px), 0, pw - 1).astype(np.int64)
+    fy = np.clip(np.round(py), 0, ph - 1).astype(np.int64)
+    for member, mask in regions:
+        trim = texel_tri_member(member) & ~mask[fy, fx]
+        result[ys[trim], xs[trim], 3] = 0
+    for member, here in covers:
+        over = ~texel_tri_member(member) & here[fy, fx]
+        result[ys[over], xs[over], 3] = 0
+    texel_part = tri_part[tri]
+    top = np.where(top >= 0, tri_part[np.maximum(top, 0)], -1)
+
+    # A part's texels that another part covered at rest would copy that
+    # cover when it moves (an arm ghost on the torso, a face on the back
+    # hair, open eyes under a blink). Fill them from the part's own visible
+    # pixels instead.
+    front = top[fy, fx]
+    occluded = inside & (front >= 0) & (front != texel_part)
+    opaque = photo[..., 3] > 128
+    for part in np.unique(texel_part[occluded]):
+        sel = occluded & (texel_part == part)
+        visible = opaque & (top == part)
+        # Seed the fill from her skin, not from lashes, brows or lip lines
+        # that happen to sit on the same part.
+        luma = photo[..., :3] @ np.array([0.299, 0.587, 0.114])
+        if visible.sum() >= 16:
+            visible &= luma >= 0.45 * np.median(luma[visible])
+        if visible.sum() < 16:
+            continue  # nothing of its own to fill from; keep the photo
+        y0, y1 = int(fy[sel].min()), int(fy[sel].max()) + 1
+        x0, x1 = int(fx[sel].min()), int(fx[sel].max()) + 1
+        vy, vx = np.nonzero(visible)
+        y0, y1 = min(y0, int(vy.min())), max(y1, int(vy.max()) + 1)
+        x0, x1 = min(x0, int(vx.min())), max(x1, int(vx.max()) + 1)
+        filled = push_pull_fill(photo[y0:y1, x0:x1, :3], visible[y0:y1, x0:x1])
+        result[ys[sel], xs[sel], :3] = filled[fy[sel] - y0, fx[sel] - x0]
+
+    # Feather a mesh's lower edge (her face over the neck) so a head turn
+    # blends the chin into the neck instead of stepping; the meshes beneath
+    # take the photo there, so at rest nothing changes.
+    for feather in cfg.get("featherEdges", []):
+        edge_img = Image.new("L", (pw, ph), 0)
+        edge_draw = ImageDraw.Draw(edge_img)
+        for t in np.nonzero(np.isin(tri_ids, [feather["drawable"]]))[0]:
+            edge_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+        width = float(feather.get("width", 10))
+        inside = np.asarray(edge_img, dtype=bool)
+        soft = np.asarray(edge_img.filter(ImageFilter.GaussianBlur(width / 2)), dtype=np.float64) / 255
+        weight = np.clip((soft - 0.5) / 0.5, 0, 1)
+        band = inside & (weight < 1) & (np.arange(ph)[:, None] >= feather.get("below", 0))
+        own = (tri_ids[tri] == feather["drawable"]) & band[fy, fx]
+        result[ys[own], xs[own], 3] *= weight[fy[own], fx[own]]
+        under = np.isin(tri_ids[tri], feather.get("under", [])) & band[fy, fx]
+        result[ys[under], xs[under], :3] = photo[fy[under], fx[under], :3]
+
+    # Eyelids slide down over the eye when it closes. Where a lid lay over
+    # her open eye at rest it would drag the eye down with it, so it goes
+    # transparent there (the eye meshes beneath show the photo instead); the
+    # crease and lashes above the opening slide down over skin as a real lid.
+    clear = cfg.get("lidsClearOver")
+    if clear:
+        opening_img = Image.new("L", (pw, ph), 0)
+        opening_draw = ImageDraw.Draw(opening_img)
+        for t in np.nonzero(np.isin(tri_ids, clear["opening"]))[0]:
+            opening_draw.polygon([to_photo(q) for q in warped[t]], fill=1)
+        opening = np.array(opening_img, dtype=bool)
+        lid = np.isin(tri_ids[tri], clear["lids"]) & opening[fy, fx]
+        result[ys[lid], xs[lid], 3] = 0
+
+        closed = clear.get("closedEyes")
+        if closed:
+            paint_closed_eyes(result, photo, closed, tri_ids[tri], tri_part[tri], clear, fx, fy, ys, xs, warped, tri_ids, to_photo, pw, ph)
+
+    # Lash meshes slide over the eye when it closes: keep only their
+    # dark pixels (the lash line) so a blink moves her lashes over smooth
+    # skin instead of dragging a patch of eyelid and eye with them.
+    dark_only = np.isin(tri_ids[tri], cfg.get("darkOnly", []))
+    if dark_only.any():
+        luma = result[ys[dark_only], xs[dark_only], :3] @ np.array([0.299, 0.587, 0.114])
+        keep_dark = np.clip((150 - luma) / 60, 0, 1)
+        result[ys[dark_only], xs[dark_only], 3] *= keep_dark
 
     # Mouth interior and teeth keep Miara's art; they only show when it opens.
     keep = np.isin(np.asarray(tri_drawable)[tri], cfg.get("keepOfficial", []))

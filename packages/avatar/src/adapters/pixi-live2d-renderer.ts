@@ -32,6 +32,8 @@ import { MIARA_EXPRESSION_MAP } from "../miara-expressions";
 import {
   applyLikenessWarp,
   applyMeshDeform,
+  transportLikenessWarp,
+  drawableFadeFactor,
   applyPhysicsRetarget,
   figureFromDrawables,
   isEnvironmentDrawable,
@@ -101,6 +103,9 @@ interface Live2DModel {
       getDrawableVertices?: (index: number) => MutablePositions;
       getDrawableCount?: () => number;
       update?: () => void;
+      getParameterDefaultValue?: (index: number) => number;
+      setParameterValueByIndex?: (index: number, value: number) => void;
+      saveParameters?: () => void;
       getDrawableVertexIndices?: (index: number) => ArrayLike<number>;
       getDrawableIndices?: (index: number) => ArrayLike<number>;
       getModel?: () => {
@@ -116,6 +121,7 @@ interface Live2DModel {
           positions?: Array<ArrayLike<number>>;
           indices?: Array<ArrayLike<number>>;
           vertexIndices?: Array<ArrayLike<number>>;
+          opacities?: Float32Array | number[];
         };
       };
     };
@@ -150,6 +156,12 @@ const DEFAULT_EXPRESSION_MAP: Record<Expression, string> = {
  * - Cubism Editor exports: "Idle", "Tap", "Flic" (capitalized, abbreviated)
  * We try multiple group names in order of preference.
  */
+/** A drawable's rest-pose vertices and likeness-warp displacement. */
+type LikenessRestEntry = {
+  rest: Float32Array;
+  displacement: Float32Array;
+};
+
 const DEFAULT_MOTION_MAP: Record<
   AvatarMotion,
   { groups: string[]; index: number }
@@ -359,6 +371,14 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private originalInternalUpdate: ((dt: number, now: number) => void) | null =
     null;
   private originalCoreUpdate: (() => void) | null = null;
+  /** Per drawable: rest-pose vertices and their likeness-warp displacement. */
+  private likenessRest: Array<LikenessRestEntry | null> | null = null;
+  /**
+   * Fade parameter values as the frame's vertices were computed. Cubism
+   * restores its saved parameters right after updating, so they must be
+   * read inside the core update, not after it.
+   */
+  private fadeValues: number[] = [];
   private physicsSnapshot: PhysicsRigSnapshot | null = null;
 
   /**
@@ -627,6 +647,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.overlaySource = null;
       this.attachWardrobeHook();
       this.attachDeformHook();
+      this.captureLikenessRest();
       this.attachParameterObservationHook();
       if (this.identityRig?.physics && !this.identityRig.bakedPhysics) {
         this.applyPhysicsProfile(this.identityRig.physics);
@@ -819,7 +840,10 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   playMotion(motion: AvatarMotion, priority = 2): void {
     if (!this.model || !this.initialized) return;
 
-    const motionDef = this.motionMap[motion];
+    const slot = this.identityRig?.motions?.[motion];
+    const motionDef = slot
+      ? { groups: [slot.group], index: slot.index }
+      : this.motionMap[motion];
     if (!motionDef) {
       console.warn("[PixiLive2DRenderer] Motion not mapped:", motion);
       return;
@@ -1722,6 +1746,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     this.deformSkipIds.clear();
     this.deformFrame = 0;
     this.attachDeformHook();
+    this.captureLikenessRest();
     // A rig reshapes the figure after load-time layout; measure again.
     if (this.model && this.app && this.initialized) {
       this.refreshModelLayout();
@@ -1794,6 +1819,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.originalCoreUpdate = core.update.bind(core);
       core.update = () => {
         this.enforceIdentityParameters();
+        this.captureFadeValues();
         this.originalCoreUpdate?.();
       };
     }
@@ -1816,22 +1842,65 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private enforceIdentityParameters(): void {
     const rig = this.identityRig;
     const core = this.model?.internalModel?.coreModel;
-    if (!rig || !core) return;
+    if (!rig?.parameterLimits?.length || !core) return;
     try {
-      for (const remap of rig.parameterRemaps ?? []) {
-        const value = core.getParameterValueById(remap.id);
-        core.setParameterValueById(
-          remap.id,
-          remap.to + (value - remap.from) * remap.scale,
-        );
-      }
-      for (const [id, value] of Object.entries(rig.likeness?.pose ?? {})) {
-        // The rest pose's head angle is the remap target; hold only the rest.
-        if (rig.parameterRemaps?.some((remap) => remap.id === id)) continue;
-        core.setParameterValueById(id, value);
+      for (const limit of rig.parameterLimits) {
+        const value = core.getParameterValueById(limit.id);
+        const clamped = Math.min(limit.max, Math.max(limit.min, value));
+        if (clamped !== value) core.setParameterValueById(limit.id, clamped);
       }
     } catch {
-      this.dlog("Identity parameter hold failed", { identity: rig.id });
+      this.dlog("Identity parameter limits failed", { identity: rig.id });
+    }
+  }
+
+  /**
+   * Pose the model at the likeness rest pose, save it as the parameter
+   * baseline (pixi restores saved parameters every frame, so motions animate
+   * from it and settle back to it), and record each drawable's rest vertices
+   * and warp displacement for `transportLikenessWarp`.
+   */
+  private captureLikenessRest(): void {
+    this.likenessRest = null;
+    const likeness = this.identityRig?.likeness;
+    const core = this.model?.internalModel?.coreModel;
+    if (!likeness || !core) return;
+    try {
+      const paramCount = core.getParameterCount?.() ?? 0;
+      for (let index = 0; index < paramCount; index++) {
+        const value = core.getParameterDefaultValue?.(index);
+        if (typeof value === "number") {
+          core.setParameterValueByIndex?.(index, value);
+        }
+      }
+      for (const [id, value] of Object.entries(likeness.pose)) {
+        core.setParameterValueById(id, value);
+      }
+      core.saveParameters?.();
+      (this.originalCoreUpdate ?? core.update?.bind(core))?.();
+      const count = core.getDrawableCount?.() ?? 0;
+      const snapshot: Array<LikenessRestEntry | null> = [];
+      for (let index = 0; index < count; index++) {
+        const positions =
+          core.getDrawableVertexPositions?.(index) ??
+          core.getDrawableVertices?.(index);
+        if (!positions || positions.length < 2) {
+          snapshot.push(null);
+          continue;
+        }
+        const rest = Float32Array.from(positions as ArrayLike<number>);
+        const warped = Float32Array.from(rest);
+        applyLikenessWarp(warped, likeness.warp);
+        const displacement = new Float32Array(rest.length);
+        for (let i = 0; i < rest.length; i++) {
+          displacement[i] = warped[i] - rest[i];
+        }
+        snapshot.push({ rest, displacement });
+      }
+      this.likenessRest = snapshot;
+    } catch {
+      this.likenessRest = null;
+      this.dlog("Likeness rest capture failed", { identity: likeness.id });
     }
   }
 
@@ -1866,10 +1935,47 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       if (profile.bands.length) {
         applyMeshDeform(positions, this.deformFigure, profile);
       }
-      if (this.identityRig?.likeness) {
-        applyLikenessWarp(positions, this.identityRig.likeness.warp);
+      const likeness = this.identityRig?.likeness;
+      if (likeness) {
+        const rest = this.likenessRest?.[index];
+        if (rest && rest.rest.length === positions.length) {
+          transportLikenessWarp(positions, rest.rest, rest.displacement);
+        } else {
+          applyLikenessWarp(positions, likeness.warp);
+        }
       }
     }
+    this.applyDrawableFades(ids);
+  }
+
+  private applyDrawableFades(ids: readonly string[]): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    const opacities = core?.getModel?.()?.drawables?.opacities;
+    if (!fades?.length || !core || !opacities) return;
+    fades.forEach((fade, k) => {
+      const factor = drawableFadeFactor(
+        fade,
+        this.fadeValues[k] ?? core.getParameterValueById(fade.parameter),
+      );
+      if (factor >= 1) return;
+      for (const id of fade.drawables) {
+        const index = ids.indexOf(id);
+        if (index >= 0) opacities[index] *= factor;
+      }
+    });
+  }
+
+  private captureFadeValues(): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    if (!fades?.length || !core) {
+      this.fadeValues = [];
+      return;
+    }
+    this.fadeValues = fades.map((fade) =>
+      core.getParameterValueById(fade.parameter),
+    );
   }
 
   private getPhysicsRig(): PhysicsRigLike | null {

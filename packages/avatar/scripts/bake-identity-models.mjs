@@ -44,7 +44,9 @@ function dumpUvTriangles(mocPath) {
   );
   if (result.status !== 0) {
     throw new Error(
-      `[bake-identity-models] UV triangle dump failed: ${result.stderr || result.stdout}`,
+      `[bake-identity-models] UV triangle dump failed: ${
+        result.stderr || result.stdout
+      }`,
     );
   }
   return out;
@@ -57,7 +59,10 @@ function identityStem(identity) {
 function copyIdentityTree(destDir, identity) {
   mkdirSync(destDir, { recursive: true });
   const stem = identityStem(identity);
-  copyFileSync(join(miaraDir, "miara_pro_t03.moc3"), join(destDir, `${stem}.moc3`));
+  copyFileSync(
+    join(miaraDir, "miara_pro_t03.moc3"),
+    join(destDir, `${stem}.moc3`),
+  );
   copyFileSync(
     join(miaraDir, "miara_pro_t03.cdi3.json"),
     join(destDir, `${stem}.cdi3.json`),
@@ -122,7 +127,11 @@ function bakeMelodyTexture(destDir) {
   const official = join(miaraDir, "miara_pro_t03.4096/texture_00.png");
   const dest = join(textureDir, "texture_00.png");
   const meshMap = join(destDir, "mesh-map.json");
-  if (existsSync(paintScript) && existsSync(meshMap) && existsSync(melodyStill)) {
+  if (
+    existsSync(paintScript) &&
+    existsSync(meshMap) &&
+    existsSync(melodyStill)
+  ) {
     const result = spawnSync(
       "python3",
       [
@@ -170,7 +179,10 @@ print(Path(${JSON.stringify(dest)}).stat().st_size)
     copyFileSync(melodyStillAtlas, dest);
     return;
   }
-  console.log("[bake-identity-models] melody texture bytes", result.stdout.trim());
+  console.log(
+    "[bake-identity-models] melody texture bytes",
+    result.stdout.trim(),
+  );
 }
 
 /** Deep Tree Echo's atlas is her reference photo projected onto the rig. */
@@ -182,7 +194,9 @@ function bakeDeepTreeEchoTexture() {
   );
   if (result.status !== 0) {
     throw new Error(
-      `[bake-identity-models] likeness bake failed: ${result.stderr || result.stdout}`,
+      `[bake-identity-models] likeness bake failed: ${
+        result.stderr || result.stdout
+      }`,
     );
   }
   console.log("[bake-identity-models]", result.stdout.trim());
@@ -223,6 +237,19 @@ async function main() {
 
   writeModel3(melodyDir, "melody", "textures/texture_00.png");
   writeModel3(groveDir, "deep-tree-echo", "textures/texture_00.png");
+  // Her own motions replace Miara's scenes copied above.
+  const motions = spawnSync(
+    "python3",
+    [join(here, "likeness/deep-tree-echo-motions.py")],
+    { encoding: "utf8" },
+  );
+  if (motions.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] motion write failed: ${
+        motions.stderr || motions.stdout
+      }`,
+    );
+  }
 
   writeReadme(
     melodyDir,

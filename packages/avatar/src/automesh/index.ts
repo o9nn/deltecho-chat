@@ -110,6 +110,7 @@ export {
 export {
   MELODY_MESH_DEFORM,
   applyLikenessWarp,
+  transportLikenessWarp,
   applyMeshDeform,
   applyMeshDeformToDrawables,
   type FigureBounds,
@@ -142,9 +143,12 @@ export {
   DEEP_TREE_ECHO_IDENTITY_RIG,
   MELODY_IDENTITY_RIG,
   resolveIdentityRig,
+  drawableFadeFactor,
+  type DrawableFade,
   type IdentityRig,
   type IdentityRigId,
-  type ParameterRemap,
+  type IdentityMotionSlot,
+  type ParameterLimit,
 } from "./identity-rig";
 
 export { DEEP_TREE_ECHO_LIKENESS } from "./deep-tree-echo-likeness";

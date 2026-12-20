@@ -4,6 +4,7 @@
 
 ### Added
 
+- Deep Tree Echo: her photo likeness now moves with the rig — gestures (idle, thinking, talking, nod, wave, head shake and tilts) keep her face and limbs aligned, and blinking or opening her mouth no longer tears the face.
 - Deep Tree Echo: Miara Live2D outfits are customizable — presets and accessory/color controls change the rendered avatar and persist across sessions.
 - Deep Tree Echo: two additional avatars — Deep Tree Echo and Melody — start from the same Miara body mesh and persist as named looks (grove / aria).
 - Deep Tree Echo: Miara now ships Cubism expression files (joy, wonder, speak, surprise, sadness, photo, neutral) and plays them on the live avatar.
