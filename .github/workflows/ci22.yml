@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   check-and-test:
-    runs-on: ubuntu-latest
+    # Playwright 1.57 has Chromium downloads for 24.04, not the new 26.04 latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       matrix:
@@ -25,6 +26,17 @@ jobs:
 
       - name: Cubism/AIRI interchange contract
         run: python3 -m unittest discover -s scripts -p 'test_cubism_airi_interchange.py' -v
+
+      - name: Use Python for original DTE ArtMesh source tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install original DTE mesh authoring test dependencies
+        run: python3 -m pip install --disable-pip-version-check -r tools/dte-avatar-design/requirements-mesh.txt
+
+      - name: DTE original avatar authoring blueprints
+        run: python3 -m unittest discover -s tools/dte-avatar-design -p 'test_*.py' -v
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -62,6 +74,11 @@ jobs:
       - name: Unit Tests
         timeout-minutes: 30
         run: pnpm test
+
+      - name: AIRI localhost broker
+        run: |
+          pnpm --filter @deltecho/airi-broker check:types
+          pnpm --filter @deltecho/airi-broker test
 
       - name: Build for E2E
         run: pnpm build:browser

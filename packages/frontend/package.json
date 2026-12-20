@@ -9,12 +9,12 @@
     "build:ts": "node ./bin/build-frontend-ts.mjs",
     "build:source-map-support": "node ./bin/build-frontend-source_map_support.js",
     "build:scss": "sass ./scss/manifest.scss ./html-dist/main.css --embed-source-map --style=compressed",
-    "build:static": "node ../../bin/copy.js ../../static ./html-dist && node ../../bin/copy.js ./static ./html-dist && node ../../bin/copy.js ../../images ./html-dist/images",
+    "build:static": "node ../../bin/copy.js ../../static ./html-dist && node ../../bin/copy.js ./static ./html-dist && node ../../bin/copy.js ../../images ./html-dist/images && node ../../scripts/copy-live2d-core.mjs ./html-dist",
     "build:themes": "sass themes/light.scss static/fallback-theme.css --style=compressed --embed-source-map && node ./bin/build-frontend-themes.js",
     "watch": "pnpm build:source-map-support && pnpm watch:ts & pnpm watch:static & pnpm watch:scss & pnpm watch:types",
     "watch:ts": "pnpm build:ts -- -w",
     "watch:types": "npx tsc --noEmit --pretty -w --preserveWatchOutput",
-    "watch:static": "node ../../bin/copy.js ../../static ./html-dist -w & node ../../bin/copy.js ./static ./html-dist -w & node ../../bin/copy.js ../../images ./html-dist/images -w",
+    "watch:static": "node ./bin/watch-frontend-static.mjs",
     "watch:scss": "pnpm build:scss --watch",
     "test": "jest --runInBand --forceExit",
     "test:watch": "jest --watch",
@@ -24,7 +24,7 @@
     "path": "path-browserify"
   },
   "dependencies": {
-    "3d-force-graph": "^1.80.1",
+    "3d-force-graph": "1.80.1",
     "@breezystack/lamejs": "^1.2.7",
     "@deltachat-desktop/runtime-interface": "link:../runtime",
     "@deltachat-desktop/shared": "link:../shared",
@@ -60,7 +60,8 @@
     "react-window-infinite-loader": "^1.0.10",
     "react-zoom-pan-pinch": "^3.7.0",
     "split2": "^4.2.0",
-    "three-spritetext": "^1.10.0",
+    "three": "0.180.0",
+    "three-spritetext": "1.10.0",
     "use-debounce": "^3.4.3",
     "ws": "7.5.10"
   },

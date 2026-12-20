@@ -49,7 +49,7 @@ These commands and env vars are the agent-facing ops surface for daemon composit
 - Scheduled ticks default to dry-run. Apply is a standing process-local grant: set `DELTECHO_MEMORY_LEVER_APPLY` to exactly `1`, `true`, or `yes` (case-insensitive) in the orchestrator process environment. Any other value, including unset, stays dry-run.
 - Interval default is 6 hours. Override with `DELTECHO_MEMORY_LEVER_INTERVAL_MS`. Values below 60 seconds clamp to 60 seconds.
 - Library apply writes `*.json.bak-*` snapshots that contain full pre-apply memory text. This composition does not expire those snapshots.
-- Dual proactive systems: renderer `ProactiveMessaging` (desktop UI, see the August 24 desktop plan) is independent of daemon `ProactiveLoop`. Loop attach is process liveness only; it does not send DeltaChat messages and does not construct `DeltaChatAutonomyBridge`.
+- Dual proactive systems: renderer `ProactiveMessaging` (desktop UI, see the August 24 desktop plan) is independent of daemon `ProactiveLoop`. Loop attach is process liveness only; it does not send DeltaChat messages. The daemon's `DeltaChatAutonomyBridge` proactive outbound path is default-off and requires an affirmative `DELTECHO_PROACTIVE_MESSAGING`/orchestrator config grant plus one explicit positive-safe-integer `{ accountId, chatId }` target. It never falls back to the first account or recent/eligible chat; it verifies the exact target exists and `canSend` before proposal generation and again before sending.
 - Dual consolidation paths: AutonomyPipeline LLM `runConsolidation` is unchanged. MemoryLever `dream`/`apply` is scheduled RAG hygiene on the filesystem store. Do not call MemoryLever from ProactiveLoop INTEGRATE.
 - Frontend RAG (`deepTreeEchoBotMemories` in desktop settings JSON) is not the filesystem store the lever opens. Export/migration is later work.
 - Autognosis ↔ autogenesis couple lives on Entelechy ticks (`backgroundTick` is the live driver; `processMessage` couples if called). After a successful CoreSelf start the daemon attaches that identity mesh; if CoreSelf failed, Entelechy still starts unattached.
@@ -58,6 +58,13 @@ These commands and env vars are the agent-facing ops surface for daemon composit
 - Adopted kinds are a closed set: `edge-of-chaos`, `regulate`, `recover-pathology`. Identity goal id and intrinsic goal content are `autogenesis:<kind>`.
 - `integrateAutognosis` runs when the current report has not just been coupled and the derived kind or health rounded to one decimal differs from the last integrated report. Repeating the same report object and timestamp is a full skip (`already_coupled`); a later emission still couples even if `Date.now()` reused the millisecond.
 - This couple is independent of MemoryLever dream hygiene and of desktop `ProactiveMessaging`. Do not call the coupler from ProactiveLoop INTEGRATE.
+
+### Optional PurismCore runtime
+
+- `DELTECHO_CUBISM_CORE=purism pnpm build:electron` (or `build:browser`) selects pinned PurismCore v1.1.0 v5 plus the native render-order adapter in the normal core-script slot. This is a build-time choice; setting the variable only when launching an existing build does not switch its core. Unset it and rebuild to restore the original default.
+- `pnpm check:purism` loads actual vendored WASM and a QA-only CC0 model, checks evaluated blink/mouth vertices, verifies buffer identity and rejects invalid inputs/v6. `.github/workflows/purism-live2d.yml` runs on every push and PR without path filters, default cancellation or deployments. The fixture and v6 wrapper never enter application output.
+- Vendor MIT licensing is not approval of artwork, inherited Miara-derived rigs or a new DTE export. Purism evaluates MOC3; it does not author/export one. Keep PR91 approval drafts unverified until real rights and exact-byte export evidence exist. See `docs/avatars/PURISM_RUNTIME.md` and `docs/avatars/provenance/README.md`.
+- `pnpm avatar:template build --out <new-directory>` uses the independent `tools/purism-template` compiler to emit original procedural ArtMeshes, a restricted MOC3 3.0 distribution, texture atlas, Motion3 and Physics3. This is not a renamed sample or an official Cubism Editor export. `pnpm check:purism` also compiles and evaluates this new model; see the tool README for data-only configuration and interpolation limits. Keep authoring previews separate from registered canonical identities.
 
 ## Learned User Preferences
 

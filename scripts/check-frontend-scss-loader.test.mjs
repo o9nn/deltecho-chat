@@ -33,7 +33,7 @@ function sassPlugin() {
 
 test("frontend esbuild compiles colocated non-module Live2DAvatar.scss", async () => {
   const source = readFileSync(
-    new URL("../packages/frontend/bin/build-frontend-ts.mjs", import.meta.url),
+    new URL("../packages/frontend/bin/sass-plugin.mjs", import.meta.url),
     "utf8",
   );
   assert.match(

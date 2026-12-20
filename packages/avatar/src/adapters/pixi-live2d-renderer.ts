@@ -30,7 +30,10 @@ import {
 } from "../miara-outfits";
 import { MIARA_EXPRESSION_MAP } from "../miara-expressions";
 import {
+  applyLikenessWarp,
   applyMeshDeform,
+  transportLikenessWarp,
+  drawableFadeFactor,
   applyPhysicsRetarget,
   figureFromDrawables,
   isEnvironmentDrawable,
@@ -45,6 +48,7 @@ import {
   type PhysicsRigLike,
   type PhysicsRigSnapshot,
 } from "../automesh";
+import { guardCubismRendererRelease } from "./cubism-release-guard";
 
 /**
  * Live2D model reference type (from pixi-live2d-display)
@@ -52,6 +56,9 @@ import {
 interface Live2DModel {
   x: number;
   y: number;
+  /** Public native clock: _render consumes deltaTime using elapsedTime. */
+  deltaTime?: number;
+  elapsedTime?: number;
   width?: number;
   height?: number;
   scale: { x: number; y: number; set: (x: number, y?: number) => void };
@@ -83,6 +90,10 @@ interface Live2DModel {
     coreModel: {
       setParameterValueById: (id: string, value: number) => void;
       getParameterValueById: (id: string) => number;
+      getParameterCount?: () => number;
+      getParameterIndex?: (id: string) => number;
+      getParameterMinimumValue?: (index: number) => number;
+      getParameterMaximumValue?: (index: number) => number;
       setPartOpacityById?: (id: string, value: number) => void;
       getPartOpacityById?: (id: string) => number;
       setPartOpacityByIndex?: (index: number, value: number) => void;
@@ -95,6 +106,10 @@ interface Live2DModel {
       getDrawableVertexPositions?: (index: number) => MutablePositions;
       getDrawableVertices?: (index: number) => MutablePositions;
       getDrawableCount?: () => number;
+      update?: () => void;
+      getParameterDefaultValue?: (index: number) => number;
+      setParameterValueByIndex?: (index: number, value: number) => void;
+      saveParameters?: () => void;
       getDrawableVertexIndices?: (index: number) => ArrayLike<number>;
       getDrawableIndices?: (index: number) => ArrayLike<number>;
       getModel?: () => {
@@ -110,6 +125,7 @@ interface Live2DModel {
           positions?: Array<ArrayLike<number>>;
           indices?: Array<ArrayLike<number>>;
           vertexIndices?: Array<ArrayLike<number>>;
+          opacities?: Float32Array | number[];
         };
       };
     };
@@ -144,6 +160,12 @@ const DEFAULT_EXPRESSION_MAP: Record<Expression, string> = {
  * - Cubism Editor exports: "Idle", "Tap", "Flic" (capitalized, abbreviated)
  * We try multiple group names in order of preference.
  */
+/** A drawable's rest-pose vertices and likeness-warp displacement. */
+type LikenessRestEntry = {
+  rest: Float32Array;
+  displacement: Float32Array;
+};
+
 const DEFAULT_MOTION_MAP: Record<
   AvatarMotion,
   { groups: string[]; index: number }
@@ -214,6 +236,9 @@ export interface PixiLive2DConfig extends Omit<CubismAdapterConfig, "canvas"> {
  */
 /** Serialize Cubism `from()` so two Pixi GL contexts cannot share one runtime. */
 let live2dFromLock: Promise<void> = Promise.resolve();
+
+// Pixi 7 UPDATE_PRIORITY.UTILITY (-50), after Application.render at LOW (-25).
+const POST_RENDER_LAYOUT_PRIORITY = -50;
 
 function cubismIdToString(id: unknown): string {
   if (typeof id === "string") return id;
@@ -328,8 +353,21 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private debug = false;
   private visibilityHandler: (() => void) | null = null;
   private blinkTickerCallback: ((deltaMS: number) => void) | null = null;
+  private postRenderLayoutCallbacks = new Set<() => void>();
   private frameListeners = new Set<(deltaTime: number) => void>();
   private viewCanvas: HTMLCanvasElement | null = null;
+  private parameterObservers = new Set<() => void>();
+  private observedInternalModel: Live2DModel["internalModel"] | null = null;
+  private readonly parameterObservationHook = (): void => {
+    for (const observer of this.parameterObservers) {
+      try {
+        observer();
+      } catch {
+        // Diagnostics must never interrupt Cubism's model update.
+        this.dlog("Parameter observer failed");
+      }
+    }
+  };
   private appliedOutfit: MiaraOutfitState | null = null;
   private hiddenWardrobePartIds = new Set<string>();
   private wardrobeUpdateHook: (() => void) | null = null;
@@ -340,6 +378,15 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   private deformHookAttached = false;
   private originalInternalUpdate: ((dt: number, now: number) => void) | null =
     null;
+  private originalCoreUpdate: (() => void) | null = null;
+  /** Per drawable: rest-pose vertices and their likeness-warp displacement. */
+  private likenessRest: Array<LikenessRestEntry | null> | null = null;
+  /**
+   * Fade parameter values as the frame's vertices were computed. Cubism
+   * restores its saved parameters right after updating, so they must be
+   * read inside the core update, not after it.
+   */
+  private fadeValues: number[] = [];
   private physicsSnapshot: PhysicsRigSnapshot | null = null;
 
   /**
@@ -404,7 +451,6 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (typeof live2d.cubism4Ready === "function") {
       await live2d.cubism4Ready();
     }
-    const { Live2DModel: Live2DModelClass } = live2d;
     const { Application } = pixi;
 
     // Get or create canvas element
@@ -419,8 +465,6 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       canvas = config.canvas;
     }
 
-    // Cap pixelRatio at 2 by default to prevent GPU thrashing on 4K/Retina displays.
-    // Per user preference (Avatar Resolution Preference), explicit pixelRatio overrides cap.
     const explicitRatio = (config as PixiLive2DConfig).pixelRatio;
     // Cap pixelRatio at 2 by default to prevent GPU thrashing on 4K/Retina displays.
     // This is a performance optimization as per the Live2D performance skill.
@@ -439,21 +483,40 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       antialias: true,
       resolution,
       autoDensity: true,
+      autoStart: false,
+      sharedTicker: false,
       // Hint hybrid GPUs to choose the discrete adapter for smoother animation.
       // This is a performance optimization as per the Live2D performance skill.
       powerPreference: "high-performance",
       resizeTo: canvas.parentElement ?? undefined,
     });
 
-    // A software WebGL backend can saturate a CPU core at 60 fps in Electron.
-    // Cap only that renderer; hardware WebGL keeps its normal cadence.
-    if (isSoftwareWebGLRenderer(canvas) && "maxFPS" in this.app.ticker) {
-      this.app.ticker.maxFPS = 30;
-      this.dlog("Software WebGL detected; Live2D ticker limited to 30 fps");
+    // The actual Pixi context, rather than a preflight probe, determines the
+    // software fallback. Its extra DPR backing-store pixels heavily tax CPU
+    // rasterization; keep native device resolution on hardware and respect an
+    // explicit quality preference on either backend.
+    if (isSoftwareWebGLRenderer(canvas)) {
+      const width = canvas.parentElement?.clientWidth ?? canvas.clientWidth;
+      const height = canvas.parentElement?.clientHeight ?? canvas.clientHeight;
+      if (
+        explicitRatio === undefined &&
+        resolution > 1 &&
+        width > 0 &&
+        height > 0
+      ) {
+        this.app.renderer.resolution = 1;
+        this.app.renderer.resize(width, height);
+        this.dlog(
+          "Software WebGL detected; Live2D resolution limited to DPR 1",
+        );
+      }
+      if ("maxFPS" in this.app.ticker) {
+        this.app.ticker.maxFPS = 30;
+        this.dlog("Software WebGL detected; Live2D ticker limited to 30 fps");
+      }
     }
 
-    // Pause the ticker when the tab is hidden to save battery/CPU.
-    // This is a performance optimization as per the Live2D performance skill.
+    // Configure the private ticker before starting it, including hidden-on-load.
     if (typeof document !== "undefined") {
       this.visibilityHandler = () => {
         const ticker = this.app?.ticker as
@@ -461,7 +524,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
           | undefined;
         if (!ticker) return;
         if (
-          document.visibilityState === "hidden" &&
+          (document.hidden || document.visibilityState === "hidden") &&
           typeof ticker.stop === "function"
         ) {
           this.dlog("Pausing Live2D ticker due to tab hidden");
@@ -472,13 +535,10 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         }
       };
       document.addEventListener("visibilitychange", this.visibilityHandler);
+      this.visibilityHandler();
+    } else {
+      this.app.ticker.start();
     }
-
-    // Register the Live2D ticker for animation updates
-    // Note: Type cast needed due to pixi-live2d-display type definitions
-    Live2DModelClass.registerTicker(
-      this.app.ticker as unknown as typeof import("pixi.js").Ticker,
-    );
 
     // Apply custom expression/motion mappings
     if (config.expressions) {
@@ -540,6 +600,8 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       clearTimeout(this.blinkOpenTimer);
       this.blinkOpenTimer = null;
     }
+    this.cancelPostRenderLayout();
+    this.detachParameterObservationHook();
     if (this.model) {
       this.model.destroy();
       this.model = null;
@@ -572,6 +634,9 @@ export class PixiLive2DRenderer implements ICubismRenderer {
           autoUpdate: true,
         }),
       )) as unknown as Live2DModel;
+      guardCubismRendererRelease(
+        (model.internalModel as unknown as { renderer?: unknown })?.renderer,
+      );
 
       if (
         generation !== this.loadGeneration ||
@@ -591,6 +656,8 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.overlaySource = null;
       this.attachWardrobeHook();
       this.attachDeformHook();
+      this.captureLikenessRest();
+      this.attachParameterObservationHook();
       if (this.identityRig?.physics && !this.identityRig.bakedPhysics) {
         this.applyPhysicsProfile(this.identityRig.physics);
       }
@@ -609,8 +676,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.model.scale.set(1, 1);
       this.modelCanvasSize = null;
       this.refreshModelLayout(modelInfo.scale, modelInfo.offset);
-      this.scheduleNativeMetricsRefresh();
-      this.scheduleVisibleFillCorrection();
+      this.scheduleNativeMetricsRefresh(modelInfo.offset);
 
       // Start auto-blink (ticker-based for proper sync with PixiJS rAF loop)
       this.startAutoBlinkLoop();
@@ -782,7 +848,10 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   playMotion(motion: AvatarMotion, priority = 2): void {
     if (!this.model || !this.initialized) return;
 
-    const motionDef = this.motionMap[motion];
+    const slot = this.identityRig?.motions?.[motion];
+    const motionDef = slot
+      ? { groups: [slot.group], index: slot.index }
+      : this.motionMap[motion];
     if (!motionDef) {
       console.warn("[PixiLive2DRenderer] Motion not mapped:", motion);
       return;
@@ -1024,45 +1093,76 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     scale?: number,
     offset?: { x?: number; y?: number },
   ): void {
-    this.syncInternalModel();
     this.captureModelNativeMetrics();
     this.fitModelToView(scale, offset);
   }
 
   /**
-   * Vertices are empty until Cubism runs one update. Push that update now,
-   * then again on the next ticker tick once motions have sampled.
+   * The public model timer only accumulates on the native automator's NORMAL
+   * tick. _render consumes it at LOW, updating vertices in the elapsed clock.
+   * No layout code may advance either the public or internal model clock.
    */
-  private syncInternalModel(): void {
-    const update = this.model?.internalModel?.update;
-    if (typeof update !== "function") return;
-    try {
-      const now =
-        typeof performance !== "undefined" &&
-        typeof performance.now === "function"
-          ? performance.now()
-          : Date.now();
-      update.call(this.model?.internalModel, 16, now);
-    } catch {
-      /* model may not be ready for a manual update */
-    }
+  private hasNativeRendered(model: Live2DModel): boolean {
+    return (
+      model.deltaTime === 0 &&
+      typeof model.elapsedTime === "number" &&
+      Number.isFinite(model.elapsedTime) &&
+      model.elapsedTime > 0
+    );
   }
 
-  private scheduleNativeMetricsRefresh(): void {
-    const ticker = this.app?.ticker as
-      | { addOnce?: (cb: () => void) => void }
-      | undefined;
-    if (typeof ticker?.addOnce !== "function") return;
+  private schedulePostRenderLayout(measure: () => void): void {
+    const app = this.app;
+    const model = this.model;
+    if (!app || !model || typeof app.ticker.add !== "function") return;
     const generation = this.loadGeneration;
-    ticker.addOnce(() => {
+    const scheduledElapsedTime = model.elapsedTime ?? 0;
+    const run = () => {
+      if (!this.postRenderLayoutCallbacks.has(run)) return;
       if (
         generation !== this.loadGeneration ||
-        !this.model ||
+        this.app !== app ||
+        this.model !== model ||
         !this.initialized
       ) {
+        app.ticker.remove(run, this);
+        this.postRenderLayoutCallbacks.delete(run);
         return;
       }
-      this.refreshModelLayout();
+      if (
+        (typeof document !== "undefined" &&
+          (document.hidden || document.visibilityState === "hidden")) ||
+        app.ticker.started === false ||
+        !this.hasNativeRendered(model) ||
+        (model.elapsedTime ?? 0) <= scheduledElapsedTime
+      ) {
+        // Retain one bounded listener until a later native render. Re-adding an
+        // addOnce at the same priority can run again in the same Pixi dispatch.
+        return;
+      }
+      app.ticker.remove(run, this);
+      this.postRenderLayoutCallbacks.delete(run);
+      measure();
+    };
+    this.postRenderLayoutCallbacks.add(run);
+    app.ticker.add(run, this, POST_RENDER_LAYOUT_PRIORITY);
+  }
+
+  private cancelPostRenderLayout(): void {
+    for (const callback of this.postRenderLayoutCallbacks) {
+      this.app?.ticker.remove?.(callback, this);
+    }
+    this.postRenderLayoutCallbacks.clear();
+  }
+
+  private scheduleNativeMetricsRefresh(offset?: {
+    x?: number;
+    y?: number;
+  }): void {
+    this.schedulePostRenderLayout(() => {
+      this.refreshModelLayout(undefined, offset);
+      // Pixel fill must use the next frame painted with the finalized fit.
+      this.scheduleVisibleFillCorrection();
     });
   }
 
@@ -1094,7 +1194,17 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (!this.model) return { width: 0, height: 0 };
     const { width: canvasWidth, height: canvasHeight } =
       this.getModelCanvasSize();
-    const tight = this.measureDrawableBounds(canvasWidth, canvasHeight);
+    // A likeness knows its silhouette (fixed data, no render needed); the
+    // drawable cluster heuristic would drop its head and feet once Miara's
+    // wide parts are transparent. Anything else is measured once Cubism
+    // has drawn it.
+    const figure = this.identityRig?.likeness?.figure;
+    if (!figure && !this.hasNativeRendered(this.model)) {
+      this.modelVisualCenterOffset = { x: 0, y: 0 };
+      return { width: canvasWidth, height: canvasHeight };
+    }
+    const tight =
+      figure ?? this.measureDrawableBounds(canvasWidth, canvasHeight);
     if (tight && tight.width > 0 && tight.height > 0) {
       const padded = padFigureBounds(tight, FIGURE_BOUNDS_PAD);
       this.modelVisualCenterOffset = {
@@ -1155,30 +1265,9 @@ export class PixiLive2DRenderer implements ICubismRenderer {
    * water / background meshes cannot keep the standing figure at half size.
    */
   private scheduleVisibleFillCorrection(): void {
-    const ticker = this.app?.ticker as
-      | { addOnce?: (cb: () => void) => void }
-      | undefined;
-    if (typeof ticker?.addOnce !== "function") return;
-    const generation = this.loadGeneration;
-    const run = () => {
-      if (
-        generation !== this.loadGeneration ||
-        !this.model ||
-        !this.initialized
-      ) {
-        return;
-      }
+    this.schedulePostRenderLayout(() => {
       this.correctScaleFromVisiblePixels();
-    };
-    if (typeof ticker?.addOnce === "function") {
-      ticker.addOnce(run);
-    }
-    if (
-      typeof window !== "undefined" &&
-      typeof window.setTimeout === "function"
-    ) {
-      window.setTimeout(run, 300);
-    }
+    });
   }
 
   private correctScaleFromVisiblePixels(): void {
@@ -1196,13 +1285,11 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (typeof extract?.pixels !== "function") return;
     let pixels: ArrayLike<number>;
     try {
-      pixels = extract.pixels(this.model) ?? extract.pixels();
+      // No DisplayObject target: read the painted framebuffer, never generate
+      // an offscreen texture (which would call the native model's _render).
+      pixels = extract.pixels();
     } catch {
-      try {
-        pixels = extract.pixels();
-      } catch {
-        return;
-      }
+      return;
     }
     const pixelWidth = renderer.renderer?.width || 0;
     const pixelHeight = renderer.renderer?.height || 0;
@@ -1281,7 +1368,10 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   dispose(): void {
     this.stopAutoBlinkLoop();
     this.loadGeneration += 1;
+    this.cancelPostRenderLayout();
     this.modelNativeSize = null;
+    this.detachParameterObservationHook();
+    this.parameterObservers.clear();
     this.modelCanvasSize = null;
     this.modelVisualCenterOffset = { x: 0, y: 0 };
 
@@ -1396,6 +1486,71 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       | undefined;
     ticker?.remove?.(listener);
     this.frameListeners.delete(listener);
+  }
+
+  /**
+   * Read final parameters after motion/expression/physics, immediately before
+   * Cubism consumes them. A later ticker sees loadParameters()'s restored state,
+   * not necessarily the values that generated the visible mesh. No timer fallback.
+   */
+  addParameterObserver(observer: () => void): boolean {
+    if (!this.model?.internalModel.on || !this.model.internalModel.off)
+      return false;
+    this.parameterObservers.add(observer);
+    this.attachParameterObservationHook();
+    return true;
+  }
+
+  removeParameterObserver(observer: () => void): void {
+    this.parameterObservers.delete(observer);
+    if (this.parameterObservers.size === 0)
+      this.detachParameterObservationHook();
+  }
+
+  private attachParameterObservationHook(): void {
+    const internal = this.model?.internalModel;
+    if (!internal?.on || !internal.off || this.parameterObservers.size === 0)
+      return;
+    if (this.observedInternalModel === internal) return;
+    this.detachParameterObservationHook();
+    internal.on("beforeModelUpdate", this.parameterObservationHook);
+    this.observedInternalModel = internal;
+  }
+
+  private detachParameterObservationHook(): void {
+    this.observedInternalModel?.off?.(
+      "beforeModelUpdate",
+      this.parameterObservationHook,
+    );
+    this.observedInternalModel = null;
+  }
+
+  /** Native rig range only. Synthetic/missing IDs must not gain evidence. */
+  getParameterRange(paramId: string): { min: number; max: number } | undefined {
+    const core = this.model?.internalModel.coreModel;
+    if (
+      !core?.getParameterIndex ||
+      !core.getParameterCount ||
+      !core.getParameterMinimumValue ||
+      !core.getParameterMaximumValue
+    )
+      return undefined;
+    try {
+      const index = core.getParameterIndex(paramId);
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= core.getParameterCount()
+      )
+        return undefined;
+      const min = core.getParameterMinimumValue(index);
+      const max = core.getParameterMaximumValue(index);
+      return Number.isFinite(min) && Number.isFinite(max) && max > min
+        ? { min, max }
+        : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -1614,6 +1769,12 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     this.deformSkipIds.clear();
     this.deformFrame = 0;
     this.attachDeformHook();
+    this.captureLikenessRest();
+    // A rig reshapes the figure after load-time layout; measure again.
+    if (this.model && this.app && this.initialized) {
+      this.refreshModelLayout();
+      this.scheduleVisibleFillCorrection();
+    }
     if (this.identityRig?.physics && !this.identityRig.bakedPhysics) {
       this.applyPhysicsProfile(this.identityRig.physics);
       return;
@@ -1674,6 +1835,17 @@ export class PixiLive2DRenderer implements ICubismRenderer {
       this.originalInternalUpdate?.(dt, now);
       this.enforceIdentityDeform();
     };
+    // Motions and physics have set parameters by the time the core model
+    // computes vertices; identity pose and remaps go in just before that.
+    const core = internal.coreModel;
+    if (typeof core.update === "function") {
+      this.originalCoreUpdate = core.update.bind(core);
+      core.update = () => {
+        this.enforceIdentityParameters();
+        this.captureFadeValues();
+        this.originalCoreUpdate?.();
+      };
+    }
     this.deformHookAttached = true;
   }
 
@@ -1682,8 +1854,79 @@ export class PixiLive2DRenderer implements ICubismRenderer {
     if (internal && this.originalInternalUpdate) {
       internal.update = this.originalInternalUpdate;
     }
+    if (internal && this.originalCoreUpdate) {
+      internal.coreModel.update = this.originalCoreUpdate;
+    }
     this.originalInternalUpdate = null;
+    this.originalCoreUpdate = null;
     this.deformHookAttached = false;
+  }
+
+  private enforceIdentityParameters(): void {
+    const rig = this.identityRig;
+    const core = this.model?.internalModel?.coreModel;
+    if (!rig?.parameterLimits?.length || !core) return;
+    try {
+      for (const limit of rig.parameterLimits) {
+        const value = core.getParameterValueById(limit.id);
+        const clamped = Math.min(limit.max, Math.max(limit.min, value));
+        if (clamped !== value) core.setParameterValueById(limit.id, clamped);
+      }
+    } catch {
+      this.dlog("Identity parameter limits failed", { identity: rig.id });
+    }
+  }
+
+  /**
+   * Pose the model at the likeness rest pose, save it as the parameter
+   * baseline (pixi restores saved parameters every frame, so motions animate
+   * from it and settle back to it), and record each drawable's rest vertices
+   * and warp displacement for `transportLikenessWarp`.
+   */
+  private captureLikenessRest(): void {
+    this.likenessRest = null;
+    const likeness = this.identityRig?.likeness;
+    const core = this.model?.internalModel?.coreModel;
+    if (!likeness || !core) return;
+    try {
+      const paramCount = core.getParameterCount?.() ?? 0;
+      for (let index = 0; index < paramCount; index++) {
+        const value = core.getParameterDefaultValue?.(index);
+        if (typeof value === "number") {
+          core.setParameterValueByIndex?.(index, value);
+        }
+      }
+      for (const [id, value] of Object.entries(likeness.pose)) {
+        core.setParameterValueById(id, value);
+      }
+      core.saveParameters?.();
+      // Built into her own model: nothing to carry at runtime.
+      if (likeness.bakedIntoModel) return;
+      (this.originalCoreUpdate ?? core.update?.bind(core))?.();
+      const count = core.getDrawableCount?.() ?? 0;
+      const snapshot: Array<LikenessRestEntry | null> = [];
+      for (let index = 0; index < count; index++) {
+        const positions =
+          core.getDrawableVertexPositions?.(index) ??
+          core.getDrawableVertices?.(index);
+        if (!positions || positions.length < 2) {
+          snapshot.push(null);
+          continue;
+        }
+        const rest = Float32Array.from(positions as ArrayLike<number>);
+        const warped = Float32Array.from(rest);
+        applyLikenessWarp(warped, likeness.warp);
+        const displacement = new Float32Array(rest.length);
+        for (let i = 0; i < rest.length; i++) {
+          displacement[i] = warped[i] - rest[i];
+        }
+        snapshot.push({ rest, displacement });
+      }
+      this.likenessRest = snapshot;
+    } catch {
+      this.likenessRest = null;
+      this.dlog("Likeness rest capture failed", { identity: likeness.id });
+    }
   }
 
   private enforceIdentityDeform(): void {
@@ -1714,8 +1957,50 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         core.getDrawableVertexPositions?.(index) ??
         core.getDrawableVertices?.(index);
       if (!positions || positions.length < 2) continue;
-      applyMeshDeform(positions, this.deformFigure, profile);
+      if (profile.bands.length) {
+        applyMeshDeform(positions, this.deformFigure, profile);
+      }
+      const likeness = this.identityRig?.likeness;
+      if (likeness && !likeness.bakedIntoModel) {
+        const rest = this.likenessRest?.[index];
+        if (rest && rest.rest.length === positions.length) {
+          transportLikenessWarp(positions, rest.rest, rest.displacement);
+        } else {
+          applyLikenessWarp(positions, likeness.warp);
+        }
+      }
     }
+    this.applyDrawableFades(ids);
+  }
+
+  private applyDrawableFades(ids: readonly string[]): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    const opacities = core?.getModel?.()?.drawables?.opacities;
+    if (!fades?.length || !core || !opacities) return;
+    fades.forEach((fade, k) => {
+      const factor = drawableFadeFactor(
+        fade,
+        this.fadeValues[k] ?? core.getParameterValueById(fade.parameter),
+      );
+      if (factor >= 1) return;
+      for (const id of fade.drawables) {
+        const index = ids.indexOf(id);
+        if (index >= 0) opacities[index] *= factor;
+      }
+    });
+  }
+
+  private captureFadeValues(): void {
+    const fades = this.identityRig?.drawableFades;
+    const core = this.model?.internalModel?.coreModel;
+    if (!fades?.length || !core) {
+      this.fadeValues = [];
+      return;
+    }
+    this.fadeValues = fades.map((fade) =>
+      core.getParameterValueById(fade.parameter),
+    );
   }
 
   private getPhysicsRig(): PhysicsRigLike | null {
@@ -1767,7 +2052,16 @@ export class PixiLive2DRenderer implements ICubismRenderer {
   getParameter(paramId: string): number | undefined {
     if (!this.model?.internalModel?.coreModel) return undefined;
     try {
-      return this.model.internalModel.coreModel.getParameterValueById(paramId);
+      const core = this.model.internalModel.coreModel;
+      // Cubism caches writes to missing IDs in _notExistParameterValues.
+      // Such virtual values are not measurements of a rigged ArtMesh.
+      if (!core.getParameterCount || !core.getParameterIndex) return undefined;
+      const count = core.getParameterCount();
+      const index = core.getParameterIndex(paramId);
+      if (!Number.isInteger(index) || index < 0 || index >= count)
+        return undefined;
+      const value = core.getParameterValueById(paramId);
+      return Number.isFinite(value) ? value : undefined;
     } catch {
       return undefined;
     }

@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from "fs";
 import esbuild from "esbuild";
 import inlineWorkerPlugin from "esbuild-plugin-inline-worker";
 import { ESLint } from "eslint";
-import { compile } from "sass";
+import { sassPlugin } from "./sass-plugin.mjs";
 
 /**
  * Load build-time env from .env.local (and .env) in the current dir.
@@ -128,25 +128,6 @@ const eslintPlugin = {
         ...(errors > 0 && {
           errors: [{ text: `${errors} errors were found by eslint!` }],
         }),
-      };
-    });
-  },
-};
-
-/**
- * `esbuild` plugin for colocated SCSS.
- * CSS modules stay `local-css`; plain `.scss` imports (Live2DAvatar, hub)
- * must compile as global CSS or `pnpm build:browser` dies with
- * "No loader is configured for .scss files".
- */
-const sassPlugin = {
-  name: "sass",
-  setup(build) {
-    build.onLoad({ filter: /\.scss$/ }, (args) => {
-      const { css } = compile(args.path);
-      return {
-        contents: css,
-        loader: args.path.endsWith(".module.scss") ? "local-css" : "css",
       };
     });
   },

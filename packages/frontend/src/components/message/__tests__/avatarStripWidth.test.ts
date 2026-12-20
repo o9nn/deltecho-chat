@@ -1,4 +1,5 @@
 import {
+  AVATAR_STRIP_AUTO_MIN_WIDTH,
   AVATAR_STRIP_MIN_WIDTH,
   clampAvatarStripWidth,
   DEFAULT_AVATAR_ASPECT,
@@ -22,9 +23,19 @@ describe("optimalAvatarStripWidth", () => {
     );
   });
 
-  it("never shrinks below the minimum width", () => {
+  it("never auto-sizes below the look-controls width", () => {
     expect(optimalAvatarStripWidth(100, 1600, 0.3)).toBe(
-      AVATAR_STRIP_MIN_WIDTH,
+      AVATAR_STRIP_AUTO_MIN_WIDTH,
+    );
+    // A slender full-height figure (aspect ~0.35) still gets one-row controls.
+    expect(optimalAvatarStripWidth(763, 1600, 0.35)).toBe(
+      AVATAR_STRIP_AUTO_MIN_WIDTH,
+    );
+  });
+
+  it("caps the auto width by the pane before the look-controls floor", () => {
+    expect(optimalAvatarStripWidth(1000, 400, 0.3)).toBe(
+      Math.round(400 * 0.55),
     );
   });
 });

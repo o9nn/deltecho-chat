@@ -17,6 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../..");
@@ -31,6 +32,25 @@ const melodyStill = join(
   "frontend/static/images/avatar/identities/melody.webp",
 );
 const paintScript = join(here, "paint-identity-texture.py");
+const cubismCore = join(repoRoot, "frontend/static/live2dcubismcore.min.js");
+
+/** UV triangles per ArtMesh, so painting follows islands instead of their AABBs. */
+function dumpUvTriangles(mocPath) {
+  const out = join(tmpdir(), `moc-uv-triangles-${process.pid}.json`);
+  const result = spawnSync(
+    process.execPath,
+    [join(here, "dump-moc-uv-triangles.cjs"), cubismCore, mocPath, out],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] UV triangle dump failed: ${
+        result.stderr || result.stdout
+      }`,
+    );
+  }
+  return out;
+}
 
 function identityStem(identity) {
   return identity === "miara" ? "miara_pro_t03" : `${identity}_t03`;
@@ -39,7 +59,10 @@ function identityStem(identity) {
 function copyIdentityTree(destDir, identity) {
   mkdirSync(destDir, { recursive: true });
   const stem = identityStem(identity);
-  copyFileSync(join(miaraDir, "miara_pro_t03.moc3"), join(destDir, `${stem}.moc3`));
+  copyFileSync(
+    join(miaraDir, "miara_pro_t03.moc3"),
+    join(destDir, `${stem}.moc3`),
+  );
   copyFileSync(
     join(miaraDir, "miara_pro_t03.cdi3.json"),
     join(destDir, `${stem}.cdi3.json`),
@@ -104,7 +127,11 @@ function bakeMelodyTexture(destDir) {
   const official = join(miaraDir, "miara_pro_t03.4096/texture_00.png");
   const dest = join(textureDir, "texture_00.png");
   const meshMap = join(destDir, "mesh-map.json");
-  if (existsSync(paintScript) && existsSync(meshMap) && existsSync(melodyStill)) {
+  if (
+    existsSync(paintScript) &&
+    existsSync(meshMap) &&
+    existsSync(melodyStill)
+  ) {
     const result = spawnSync(
       "python3",
       [
@@ -115,6 +142,7 @@ function bakeMelodyTexture(destDir) {
         melodyStillAtlas,
         meshMap,
         dest,
+        dumpUvTriangles(join(miaraDir, "miara_pro_t03.moc3")),
       ],
       { encoding: "utf8" },
     );
@@ -151,69 +179,58 @@ print(Path(${JSON.stringify(dest)}).stat().st_size)
     copyFileSync(melodyStillAtlas, dest);
     return;
   }
-  console.log("[bake-identity-models] melody texture bytes", result.stdout.trim());
+  console.log(
+    "[bake-identity-models] melody texture bytes",
+    result.stdout.trim(),
+  );
 }
 
-function bakeGroveTexture(destDir) {
-  const textureDir = join(destDir, "textures");
-  mkdirSync(textureDir, { recursive: true });
-  const official = join(miaraDir, "miara_pro_t03.4096/texture_00.png");
-  const dest = join(textureDir, "texture_00.png");
-  const meshMap = join(destDir, "mesh-map.json");
-  if (existsSync(paintScript) && existsSync(meshMap)) {
-    const result = spawnSync(
-      "python3",
-      [paintScript, "grove", official, meshMap, dest],
-      { encoding: "utf8" },
-    );
-    if (result.status === 0) {
-      console.log(
-        "[bake-identity-models] grove region recast",
-        result.stdout.trim(),
-      );
-      return;
-    }
-    console.warn(
-      "[bake-identity-models] grove region recast failed",
-      result.stderr || result.stdout,
+/** Deep Tree Echo's atlas is her reference photo projected onto the rig. */
+function bakeDeepTreeEchoTexture() {
+  const result = spawnSync(
+    "python3",
+    [join(here, "bake-likeness.py"), "deep-tree-echo"],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] likeness bake failed: ${
+        result.stderr || result.stdout
+      }`,
     );
   }
-  const py = `
-from pathlib import Path
-try:
-    from PIL import Image, ImageEnhance
-except ImportError:
-    raise SystemExit("no-pillow")
-src = Path(${JSON.stringify(official)})
-dst = Path(${JSON.stringify(dest)})
-im = Image.open(src).convert("RGBA")
-pixels = im.load()
-w, h = im.size
-for y in range(h):
-    for x in range(w):
-        pr, pg, pb, pa = pixels[x, y]
-        if pa < 8:
-            continue
-        # rotate RGB toward green/moss
-        nr = int(pr * 0.42 + pg * 0.38 + pb * 0.20)
-        ng = int(pr * 0.18 + pg * 0.62 + pb * 0.20)
-        nb = int(pr * 0.12 + pg * 0.28 + pb * 0.40)
-        pixels[x, y] = (min(255, nr), min(255, ng), min(255, nb), pa)
-im.save(dst, optimize=True)
-print(dst.stat().st_size)
-`;
-  const result = spawnSync("python3", ["-c", py], { encoding: "utf8" });
+  console.log("[bake-identity-models]", result.stdout.trim());
+}
+
+/**
+ * Her own model: the same warp the texture was projected through, built into
+ * her .moc3's mesh keyforms, so the rig moves her real shape directly.
+ */
+function bakeDeepTreeEchoModel(groveDir) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(here, "bake-moc-likeness.cjs"),
+      cubismCore,
+      join(miaraDir, "miara_pro_t03.moc3"),
+      join(here, "likeness/deep-tree-echo.warp.json"),
+      join(groveDir, "deep-tree-echo_t03.moc3"),
+    ],
+    { encoding: "utf8" },
+  );
   if (result.status !== 0) {
-    console.warn(
-      "[bake-identity-models] grove texture python failed; copying official texture",
-      result.stderr || result.stdout,
+    throw new Error(
+      `[bake-identity-models] model bake failed: ${
+        result.stderr || result.stdout
+      }`,
     );
-    copyFileSync(official, dest);
-    return;
   }
   console.log(
-    "[bake-identity-models] grove texture bytes",
-    result.stdout.trim(),
+    "[bake-identity-models]",
+    result.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("[bake-moc-likeness]"))
+      .pop(),
   );
 }
 
@@ -234,7 +251,8 @@ async function main() {
   );
 
   bakeMelodyTexture(melodyDir);
-  bakeGroveTexture(groveDir);
+  bakeDeepTreeEchoTexture();
+  bakeDeepTreeEchoModel(groveDir);
 
   if (existsSync(join(melodyDir, "mesh-map.json"))) {
     const tileMap = spawnSync(
@@ -252,6 +270,19 @@ async function main() {
 
   writeModel3(melodyDir, "melody", "textures/texture_00.png");
   writeModel3(groveDir, "deep-tree-echo", "textures/texture_00.png");
+  // Her own motions replace Miara's scenes copied above.
+  const motions = spawnSync(
+    "python3",
+    [join(here, "likeness/deep-tree-echo-motions.py")],
+    { encoding: "utf8" },
+  );
+  if (motions.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] motion write failed: ${
+        motions.stderr || motions.stdout
+      }`,
+    );
+  }
 
   writeReadme(
     melodyDir,
@@ -278,12 +309,16 @@ Regenerate the index with \`pnpm --filter=@deltecho/avatar index:mesh-map\`, the
 Complete Live2D model for the Deep Tree Echo identity.
 
 - \`deep-tree-echo_t03.model3.json\` — Deep Tree Echo's Cubism entry
-- \`deep-tree-echo_t03.moc3\` — grove mesh (replace this file to sculpt her figure)
+- \`deep-tree-echo_t03.moc3\` — her own model: the Miara rig with her photo geometry built into the mesh keyforms (\`scripts/bake-moc-likeness.cjs\`)
 - \`mesh-map.json\` — ArtMesh UV-island index for this model
-- \`textures/texture_00.png\` — moss/grove recast of character islands only
-- \`deep-tree-echo_t03.physics3.json\` — slower hair, living wings
+- \`textures/texture_00.png\` — her reference photo projected through the
+  warped rest mesh (\`scripts/likeness/deep-tree-echo.json\`)
+- \`deep-tree-echo_t03.physics3.json\` — slower hair
 
-Regenerate with \`pnpm --filter=@deltecho/avatar bake:identity-models\`.
+At runtime the same warp reshapes the live mesh toward her proportions, holds
+the projection pose and damps head turns
+(\`src/automesh/deep-tree-echo-likeness.ts\`, generated). Re-bake the atlas and
+warp with \`python3 packages/avatar/scripts/bake-likeness.py deep-tree-echo\`.
 `,
   );
 
@@ -294,7 +329,7 @@ Regenerate with \`pnpm --filter=@deltecho/avatar bake:identity-models\`.
 Each identity has its own folder so mesh, texture, and physics can converge independently:
 
 - \`miara/\` — official baked package + source \`mesh-map.json\`
-- \`deep-tree-echo/\` — grove texture + living-wing physics
+- \`deep-tree-echo/\` — photo likeness projected onto the Miara rig
 - \`melody/\` — region-tinted 4096 atlas + aria-style physics
 
 \`mesh-map.json\` indexes each \`ArtMeshN\` UV island to a body region and the

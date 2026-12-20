@@ -330,6 +330,19 @@ export class LLMService {
   }
 
   /**
+   * Preserve provider diagnostics rather than fabricating a model response.
+   * Normalizes non-Error rejections so callers always receive an Error.
+   */
+  private rethrowFailure(operation: string, error: unknown): never {
+    if (error instanceof Error) {
+      throw error;
+    }
+
+    const detail = typeof error === "string" ? error : String(error);
+    throw new Error(`${operation}: ${detail}`);
+  }
+
+  /**
    * Call the LLM API with the given messages
    */
   private async callLLMAPI(
@@ -378,9 +391,16 @@ export class LLMService {
     }
 
     const data = (await response.json()) as ChatCompletionResponse;
+    const content = data.choices?.[0]?.message?.content;
+
+    if (typeof content !== "string" || content.trim().length === 0) {
+      throw new Error(
+        "LLM_NO_RESPONSE: OpenAI-compatible provider returned no completion content",
+      );
+    }
 
     return {
-      content: data.choices[0]?.message?.content || "",
+      content,
       usage: {
         totalTokens: data.usage?.total_tokens || 0,
       },
@@ -422,9 +442,16 @@ export class LLMService {
     }
 
     const data = (await response.json()) as AnthropicResponse;
+    const content = data.content?.[0]?.text;
+
+    if (typeof content !== "string" || content.trim().length === 0) {
+      throw new Error(
+        "LLM_NO_RESPONSE: Anthropic provider returned no completion content",
+      );
+    }
 
     return {
-      content: data.content?.[0]?.text || "",
+      content,
       usage: {
         totalTokens:
           (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0),
@@ -487,7 +514,9 @@ export class LLMService {
 
       if (!cognitiveFunction.config.apiKey) {
         log.warn(`No API key provided for ${cognitiveFunction.name}`);
-        return `I'm sorry, but my ${cognitiveFunction.name.toLowerCase()} isn't fully configured. Please set up the API key in settings.`;
+        throw new Error(
+          `MODEL_NOT_CONFIGURED: ${cognitiveFunction.name} API key is not set`,
+        );
       }
 
       log.info(`Generating response with ${cognitiveFunction.name}`);
@@ -520,37 +549,7 @@ export class LLMService {
       return result.content;
     } catch (error) {
       log.error("Error generating response:", error);
-
-      // Fall back to placeholder response on API failure
-      return this.getPlaceholderResponse(functionType, input);
-    }
-  }
-
-  /**
-   * Get a placeholder response for when API calls fail
-   */
-  private getPlaceholderResponse(
-    functionType: CognitiveFunctionType,
-    input: string,
-  ): string {
-    const preview = input.slice(0, 30);
-    switch (functionType) {
-      case CognitiveFunctionType.COGNITIVE_CORE:
-        return `From a logical perspective, I believe the most effective approach to "${preview}..." would involve a structured analysis of the key components.`;
-      case CognitiveFunctionType.AFFECTIVE_CORE:
-        return `I sense that "${preview}..." evokes feelings of curiosity and interest. I'd like to explore this with empathy and emotional awareness.`;
-      case CognitiveFunctionType.RELEVANCE_CORE:
-        return `When considering "${preview}...", the most relevant aspects appear to be the underlying patterns and practical implications.`;
-      case CognitiveFunctionType.SEMANTIC_MEMORY:
-        return `Based on my knowledge, "${preview}..." relates to several key concepts that I can help clarify and expand upon.`;
-      case CognitiveFunctionType.EPISODIC_MEMORY:
-        return `This reminds me of previous conversations we've had about similar topics. Let me recall some relevant context.`;
-      case CognitiveFunctionType.PROCEDURAL_MEMORY:
-        return `Here's how I would approach "${preview}..." step by step, drawing on established methods and best practices.`;
-      case CognitiveFunctionType.CONTENT_EVALUATION:
-        return `I've carefully evaluated "${preview}..." and can provide a thoughtful response that respects appropriate boundaries.`;
-      default:
-        return `I've processed your message about "${preview}..." and here's my response.`;
+      return this.rethrowFailure("LLM_RESPONSE_FAILED", error);
     }
   }
 
@@ -742,7 +741,9 @@ export class LLMService {
       memoryKeys.length === 0 &&
       !evaluationResponse
     ) {
-      return "I'm unable to generate a response at this time.";
+      throw new Error(
+        "LLM_NO_RESPONSE: All cognitive functions returned empty responses",
+      );
     }
 
     // Prioritize cognitive core if available
@@ -776,7 +777,8 @@ export class LLMService {
       return evaluationResponse;
     }
 
-    return "I'm processing your request but don't have a specific response formulated yet.";
+    // Should not reach here - all valid responses handled above
+    throw new Error("LLM_RESPONSE_UNHANDLED: No response could be formulated");
   }
 
   /**
@@ -852,6 +854,19 @@ export class LLMService {
             UnifiedCognitiveFunction.RELEVANCE_CORE,
           ],
         );
+        if (result.responses.size === 0) {
+          throw new Error(
+            "REFLECTION_PROVIDER_FAILURE: All configured Unified LLM providers failed to produce a response",
+          );
+        }
+        if (
+          typeof result.integratedResponse !== "string" ||
+          result.integratedResponse.trim().length === 0
+        ) {
+          throw new Error(
+            "REFLECTION_NO_RESPONSE: Unified LLM service returned no reflection content",
+          );
+        }
         return result.integratedResponse;
       }
 
@@ -868,7 +883,9 @@ export class LLMService {
         );
         if (!generalFunction || !generalFunction.config.apiKey) {
           log.warn("No API key provided for reflection");
-          return "Reflection failed: LLM service not properly configured";
+          throw new Error(
+            "MODEL_NOT_CONFIGURED: Reflection requires a configured LLM service",
+          );
         }
         // Use legacy general function path
         return this.generateResponseWithFunction(
@@ -895,10 +912,15 @@ export class LLMService {
       if (cognitive && affective) {
         return `${cognitive}\n\n${affective}`;
       }
-      return cognitive || affective || "Self-reflection yielded no response.";
+      if (!cognitive && !affective) {
+        throw new Error(
+          "REFLECTION_EMPTY: Self-reflection yielded no response",
+        );
+      }
+      return cognitive || affective!;
     } catch (error) {
       log.error("Error generating reflection:", error);
-      return "Self-reflection process encountered an error.";
+      return this.rethrowFailure("REFLECTION_FAILED", error);
     }
   }
 
@@ -1022,32 +1044,18 @@ export class LLMService {
 
       // Delegate to the production MultiModalProcessor (Anthropic Claude vision)
       const result = await multiModalProcessor.analyzeImage(_imageData);
+      if (
+        typeof result.description !== "string" ||
+        result.description.trim().length === 0
+      ) {
+        throw new Error(
+          "VISION_NO_RESPONSE: Vision provider returned no image description",
+        );
+      }
       return result.description;
     } catch (error) {
-      // If MultiModalProcessor fails (e.g., no API key), try legacy path
-      log.warn(
-        "MultiModalProcessor image analysis failed, trying legacy path:",
-        error,
-      );
-
-      const generalFunction = this.cognitiveFunctions.get(
-        CognitiveFunctionType.GENERAL,
-      );
-
-      if (!generalFunction || !generalFunction.config.apiKey) {
-        log.warn("No API key provided for LLM service");
-        return "Image analysis failed: LLM service not properly configured";
-      }
-
-      // Use text-based description request via the configured LLM
-      const descriptionPrompt = `Analyze the following image data and describe what you observe. Image data reference: ${_imageData.slice(
-        0,
-        100,
-      )}...`;
-      return this.generateResponseWithFunction(
-        CognitiveFunctionType.GENERAL,
-        descriptionPrompt,
-      );
+      log.error("Vision image analysis failed:", error);
+      return this.rethrowFailure("VISION_ANALYSIS_FAILED", error);
     }
   }
 }

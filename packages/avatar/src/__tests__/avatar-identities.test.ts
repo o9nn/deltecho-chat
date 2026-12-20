@@ -37,13 +37,16 @@ describe("avatar identities", () => {
     );
   });
 
-  it("applies grove look for Deep Tree Echo", () => {
+  it("applies the baked likeness look for Deep Tree Echo", () => {
     const applied = applyAvatarIdentity("deep-tree-echo");
     expect(applied.identity).toBe("deep-tree-echo");
     expect(applied.model).toBe("deep-tree-echo");
     expect(applied.outfit.id).toBe("grove");
     expect(applied.outfit.hueShift).toBe(0);
-    expect(applied.outfit.hiddenGroups).toEqual([]);
+    // Her atlas is a photo projection; Miara's lagoon and sparkle are not hers.
+    expect(applied.outfit.hiddenGroups).toEqual(
+      expect.arrayContaining(["water", "background", "sparkle"]),
+    );
     expect(lookForAvatarIdentity("deep-tree-echo").id).toBe("grove");
   });
 
@@ -67,12 +70,22 @@ describe("avatar identities", () => {
     expect(lookForAvatarIdentity("melody").hueShift).toBe(325);
   });
 
-  it("resolves a grove shape and physics rig for Deep Tree Echo", () => {
+  it("resolves a photo-likeness rig for Deep Tree Echo", () => {
     const applied = applyAvatarIdentity("deep-tree-echo");
-    expect(applied.rig?.id).toBe("deep-tree-echo");
+    const rig = applied.rig;
+    expect(rig?.id).toBe("deep-tree-echo");
+    expect(rig?.deform.bands).toEqual([]);
+    expect(rig?.likeness?.warp.centers.length).toBeGreaterThan(20);
+    // The projection pose becomes the parameter baseline.
+    expect(rig?.likeness?.pose.ParamArmL2).toBe(-30);
+    expect(rig?.likeness?.pose.ParamLegL1X).toBe(0);
+    // Limits only guard against look-at turning the head off the photo.
     expect(
-      applied.rig?.deform.bands.some((band) => band.id === "grove-wings"),
+      rig?.parameterLimits?.every((limit) => limit.min < 0 && limit.max > 0),
     ).toBe(true);
+    expect(rig?.likeness?.figure.height).toBeGreaterThan(
+      rig?.likeness?.figure.width ?? Infinity,
+    );
     expect(resolveIdentityRig("miara")).toBeNull();
     expect(resolveIdentityRig("melody")?.physics.id).toBe("melody");
   });

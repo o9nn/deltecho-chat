@@ -65,16 +65,18 @@ export const AVATAR_IDENTITIES: readonly AvatarIdentitySpec[] = [
     model: "miara",
     model3Path: IDENTITY_MODEL3_PATHS.miara,
     outfitId: "official",
+    portrait: "./images/avatar/identities/miara.webp",
   },
   {
     id: "deep-tree-echo",
     label: "Deep Tree Echo",
     description:
-      "Dedicated grove model — moss atlas, living-wing physics, bioluminescent lagoon.",
+      "Photo likeness on the Miara rig — reference projected through a warped rest mesh, held arms-down pose, damped head turns.",
     model: "deep-tree-echo",
     model3Path: IDENTITY_MODEL3_PATHS["deep-tree-echo"],
     outfitId: "grove",
     portrait: "./images/avatar/identities/deep-tree-echo.webp",
+    extraHiddenGroups: ["water", "background", "sparkle"],
     bakedLook: true,
   },
   {
