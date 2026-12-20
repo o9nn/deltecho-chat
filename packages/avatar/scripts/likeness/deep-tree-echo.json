@@ -581,24 +581,6 @@
       "under": ["ArtMesh70"],
       "width": 6,
       "below": 0
-    },
-    {
-      "drawable": "ArtMesh61",
-      "under": ["ArtMesh70"],
-      "width": 6,
-      "below": 0
-    },
-    {
-      "drawable": "ArtMesh62",
-      "under": ["ArtMesh70"],
-      "width": 6,
-      "below": 0
-    },
-    {
-      "drawable": "ArtMesh63",
-      "under": ["ArtMesh70"],
-      "width": 6,
-      "below": 0
     }
   ]
 }
