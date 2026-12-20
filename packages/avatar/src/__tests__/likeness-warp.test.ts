@@ -1,6 +1,10 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { applyLikenessWarp, DEEP_TREE_ECHO_LIKENESS } from "../automesh";
+import {
+  applyLikenessWarp,
+  DEEP_TREE_ECHO_LIKENESS,
+  transportLikenessWarp,
+} from "../automesh";
 
 type LikenessSource = {
   restPose: Record<string, number>;
@@ -29,5 +33,40 @@ describe("Deep Tree Echo likeness warp", () => {
 
   it("matches the pose the atlas was baked at", () => {
     expect(DEEP_TREE_ECHO_LIKENESS.pose).toEqual(source.restPose);
+  });
+});
+
+describe("transportLikenessWarp", () => {
+  const rest = [0, 0, 1, 0, 1, 2, 0, 2, 0.5, 1];
+  const displacement = [0.1, 0, 0.2, -0.1, 0, 0.3, -0.2, 0.1, 0.05, 0.05];
+
+  it("reproduces the rest-pose warp when nothing moved", () => {
+    const positions = [...rest];
+    transportLikenessWarp(positions, rest, displacement);
+    positions.forEach((value, i) => {
+      expect(value).toBeCloseTo(rest[i] + displacement[i], 9);
+    });
+  });
+
+  it("moves the warped shape rigidly with a rotated, shifted mesh", () => {
+    const angle = Math.PI / 3;
+    const [cos, sin, tx, ty] = [Math.cos(angle), Math.sin(angle), 2, -1];
+    const move = (x: number, y: number) => [
+      cos * x - sin * y + tx,
+      sin * x + cos * y + ty,
+    ];
+    const positions: number[] = [];
+    for (let i = 0; i < rest.length; i += 2) {
+      positions.push(...move(rest[i], rest[i + 1]));
+    }
+    transportLikenessWarp(positions, rest, displacement);
+    for (let i = 0; i < rest.length; i += 2) {
+      const [ex, ey] = move(
+        rest[i] + displacement[i],
+        rest[i + 1] + displacement[i + 1],
+      );
+      expect(positions[i]).toBeCloseTo(ex, 6);
+      expect(positions[i + 1]).toBeCloseTo(ey, 6);
+    }
   });
 });

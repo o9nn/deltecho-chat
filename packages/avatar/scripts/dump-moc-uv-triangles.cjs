@@ -5,8 +5,8 @@
  *   dump-moc-uv-triangles.cjs <core.js> <model.moc3> <out.json> [params.json]
  * With a params file ({ "ParamId": value }), the model is posed and the output
  * becomes { canvas, drawables }: each drawable also carries model-space vertex
- * positions, draw order, opacity, blend mode and its part chain (innermost
- * first); canvas is the moc's canvas info (pixels per unit, origin).
+ * positions, draw order, opacity, blend mode, clipping masks and its part
+ * chain (innermost first); canvas is the moc's canvas info (pixels per unit, origin).
  */
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -94,6 +94,7 @@ const Core = ctx.Live2DCubismCore;
       entry.parts = chain;
       // 0 normal, 1 additive, 2 multiplicative
       entry.blend = drawables.constantFlags[i] & 3;
+      entry.masks = Array.from(drawables.masks[i] ?? []);
     }
     out.push(entry);
   }

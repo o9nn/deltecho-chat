@@ -76,13 +76,12 @@ describe("avatar identities", () => {
     expect(rig?.id).toBe("deep-tree-echo");
     expect(rig?.deform.bands).toEqual([]);
     expect(rig?.likeness?.warp.centers.length).toBeGreaterThan(20);
-    // Limbs are held at the projection pose; head turns are damped.
+    // The projection pose becomes the parameter baseline.
     expect(rig?.likeness?.pose.ParamArmL2).toBe(-30);
     expect(rig?.likeness?.pose.ParamLegL1X).toBe(0);
+    // Limits only guard against look-at turning the head off the photo.
     expect(
-      rig?.parameterRemaps?.every(
-        (remap) => remap.scale > 0 && remap.scale < 1,
-      ),
+      rig?.parameterLimits?.every((limit) => limit.min < 0 && limit.max > 0),
     ).toBe(true);
     expect(rig?.likeness?.figure.height).toBeGreaterThan(
       rig?.likeness?.figure.width ?? Infinity,

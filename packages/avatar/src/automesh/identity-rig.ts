@@ -17,17 +17,21 @@ import {
   type PhysicsRetargetProfile,
 } from "./physics";
 
+import type { AvatarMotion } from "../types";
+
 export type IdentityRigId = "melody" | "deep-tree-echo";
 
-/**
- * Remap a live parameter before Cubism computes vertices:
- * `value' = to + (value - from) * scale`.
- */
-export type ParameterRemap = {
+/** Where a gesture lives in an identity's own model3 motion groups. */
+export type IdentityMotionSlot = {
+  readonly group: string;
+  readonly index: number;
+};
+
+/** Clamp a live parameter before Cubism computes vertices. */
+export type ParameterLimit = {
   readonly id: string;
-  readonly from: number;
-  readonly to: number;
-  readonly scale: number;
+  readonly min: number;
+  readonly max: number;
 };
 
 export type IdentityRig = {
@@ -35,8 +39,12 @@ export type IdentityRig = {
   readonly deform: MeshDeformProfile;
   /** Photo likeness: held projection pose plus a model-space vertex warp. */
   readonly likeness?: LikenessProfile;
-  /** Applied after motions and physics, before vertices are computed. */
-  readonly parameterRemaps?: readonly ParameterRemap[];
+  /** Applied after motions, focus and physics, before vertices are computed. */
+  readonly parameterLimits?: readonly ParameterLimit[];
+  /** Gestures this identity's own motion files implement, by slot. */
+  readonly motions?: Readonly<
+    Partial<Record<AvatarMotion, IdentityMotionSlot>>
+  >;
   /** Present for bake/tests. Runtime skips this when the model folder already baked physics. */
   readonly physics: PhysicsRetargetProfile;
   readonly bakedPhysics?: boolean;
@@ -50,25 +58,39 @@ export const MELODY_IDENTITY_RIG: IdentityRig = {
 };
 
 /**
- * Deep Tree Echo: Miara's rig carrying a photo likeness. The atlas is the
- * reference photo projected through the warped rest mesh, so head turns are
- * damped: large angles would slide face meshes over fixed photo pixels.
+ * Deep Tree Echo: Miara's rig carrying a photo likeness. Her rest pose is the
+ * parameter baseline, her own motions animate from it, and the rest-pose warp
+ * travels with every mesh. Limits keep look-at and focus within the range a
+ * photo-projected face can turn without exposing what it never showed.
  */
 export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
   id: "deep-tree-echo",
   deform: { id: "deep-tree-echo", bands: [] },
   likeness: DEEP_TREE_ECHO_LIKENESS,
-  // Centered on the idle motion's time-averaged pose (Scene1), so idle maps
-  // to the projected rest pose and only its variation, damped, comes through.
-  parameterRemaps: [
-    { id: "ParamAngleX", from: -23.1, to: 0, scale: 0.3 },
-    { id: "ParamAngleY", from: -20.7, to: 0, scale: 0.3 },
-    { id: "ParamAngleZ", from: -18.6, to: 0, scale: 0.3 },
-    { id: "ParamBodyAngleX", from: 1.9, to: 0, scale: 0.5 },
-    { id: "ParamBodyAngleZ", from: -0.5, to: 0, scale: 0.5 },
-    { id: "ParamBodyAngleX2", from: -27.1, to: 0, scale: 0.3 },
-    { id: "ParamBodyAngleZ2", from: -2.0, to: 0, scale: 0.5 },
+  parameterLimits: [
+    { id: "ParamAngleX", min: -14, max: 14 },
+    { id: "ParamAngleY", min: -12, max: 12 },
+    { id: "ParamAngleZ", min: -12, max: 12 },
+    { id: "ParamBodyAngleX", min: -6, max: 6 },
+    { id: "ParamBodyAngleZ", min: -5, max: 5 },
+    { id: "ParamBodyAngleX2", min: -6, max: 6 },
+    { id: "ParamBodyAngleZ2", min: -5, max: 5 },
   ],
+  // Her motions: scripts/likeness/deep-tree-echo-motions.py.
+  motions: {
+    idle: { group: "Idle", index: 0 },
+    breathing: { group: "Idle", index: 0 },
+    thinking: { group: "Idle", index: 1 },
+    talking: { group: "Tap", index: 0 },
+    nodding: { group: "Tap", index: 1 },
+    nod: { group: "Tap", index: 1 },
+    wave: { group: "Tap", index: 2 },
+    shaking_head: { group: "Flic", index: 0 },
+    shake: { group: "Flic", index: 0 },
+    tilting_head: { group: "Flic", index: 1 },
+    tilt_head_left: { group: "Flic", index: 1 },
+    tilt_head_right: { group: "Flic", index: 2 },
+  },
   physics: GROVE_PHYSICS_RETARGET,
   bakedPhysics: true,
 };
