@@ -69,6 +69,12 @@ export type LikenessProfile = {
     readonly height: number;
   };
   readonly warp: LikenessWarp;
+  /**
+   * The warp is already built into the model's mesh keyforms (her own
+   * .moc3, scripts/bake-moc-likeness.cjs), so the runtime must not apply it
+   * again; the rig's deformers move her real shape directly.
+   */
+  readonly bakedIntoModel?: boolean;
 };
 
 /** Melody: crop-top + miniskirt + ponytail volume + headset + musical wings. */

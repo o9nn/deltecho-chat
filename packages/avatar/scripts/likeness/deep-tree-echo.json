@@ -582,5 +582,6 @@
       "width": 6,
       "below": 0
     }
-  ]
+  ],
+  "bakeIntoModel": true
 }

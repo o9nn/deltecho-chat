@@ -3,7 +3,7 @@
 Complete Live2D model for the Deep Tree Echo identity.
 
 - `deep-tree-echo_t03.model3.json` — Deep Tree Echo's Cubism entry
-- `deep-tree-echo_t03.moc3` — the Miara mesh and rig
+- `deep-tree-echo_t03.moc3` — her own model: the Miara rig with her photo geometry built into the mesh keyforms (`packages/avatar/scripts/bake-moc-likeness.cjs`)
 - `mesh-map.json` — ArtMesh UV-island index for this model
 - `textures/texture_00.png` — her reference photo projected through the
   warped rest mesh (`scripts/likeness/deep-tree-echo.json`)

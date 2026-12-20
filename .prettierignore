@@ -29,3 +29,4 @@ packages/e2e-tests/test-results/
 packages/frontend/static/models/
 packages/avatar/scripts/*.json
 packages/avatar/scripts/likeness/video-tracks/*.json
+packages/avatar/scripts/likeness/*.warp.json
