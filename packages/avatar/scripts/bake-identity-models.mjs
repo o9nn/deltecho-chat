@@ -17,6 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "../..");
@@ -31,6 +32,23 @@ const melodyStill = join(
   "frontend/static/images/avatar/identities/melody.webp",
 );
 const paintScript = join(here, "paint-identity-texture.py");
+const cubismCore = join(repoRoot, "frontend/static/live2dcubismcore.min.js");
+
+/** UV triangles per ArtMesh, so painting follows islands instead of their AABBs. */
+function dumpUvTriangles(mocPath) {
+  const out = join(tmpdir(), `moc-uv-triangles-${process.pid}.json`);
+  const result = spawnSync(
+    process.execPath,
+    [join(here, "dump-moc-uv-triangles.cjs"), cubismCore, mocPath, out],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] UV triangle dump failed: ${result.stderr || result.stdout}`,
+    );
+  }
+  return out;
+}
 
 function identityStem(identity) {
   return identity === "miara" ? "miara_pro_t03" : `${identity}_t03`;
@@ -115,6 +133,7 @@ function bakeMelodyTexture(destDir) {
         melodyStillAtlas,
         meshMap,
         dest,
+        dumpUvTriangles(join(miaraDir, "miara_pro_t03.moc3")),
       ],
       { encoding: "utf8" },
     );

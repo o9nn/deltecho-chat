@@ -19,11 +19,14 @@
 
 ### Changed
 
+- Deep Tree Echo: Melody's Live2D texture now follows her reference look — silver-lilac hair with mint highlights instead of purple — and the avatar picker shows portraits for Miara and Melody.
 - Deep Tree Echo: the Live2D avatar occupies a full-height right-hand conversation strip. The strip width defaults to the size that lets the full figure fill the available height, and can be dragged (double-click resets to that fit).
 - Deep Tree Echo: Live2D initializes under the desktop CSP (Pixi unsafe-eval patch), registers the Cubism 4 factory, and loads the local Miara model from the Electron `file://` page. The avatar keeps one WebGL context when the conversation strip resizes so Cubism textures stay valid.
 
 ### Fixed
 
+- Deep Tree Echo: Melody's Live2D avatar no longer shows blocky purple patches; her texture is painted per Cubism mesh triangle instead of per bounding box.
+- `pnpm build:electron` and `pnpm dev` now build the internal workspace packages first, so the desktop app builds from a fresh checkout.
 - Deep Tree Echo: the Live2D Failed / Retry banner stays inside the avatar strip (`contain: layout paint`) so it cannot cover the conversation pane.
 - CI22 now runs the Cubism/AIRI interchange contract (previously only on the disabled `CI` workflow) and cancels superseded runs instead of leaving them queued until they fail.
 - Cloudflare preview: stop renaming Durable Object class `DeltEchoContainer` to `DeltEchoApp` on git-connected `deltecho-chat-preview` (Cloudflare API 10074). GitHub Pages browser builds now compile workspace type deps first.

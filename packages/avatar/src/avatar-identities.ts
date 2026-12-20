@@ -65,6 +65,7 @@ export const AVATAR_IDENTITIES: readonly AvatarIdentitySpec[] = [
     model: "miara",
     model3Path: IDENTITY_MODEL3_PATHS.miara,
     outfitId: "official",
+    portrait: "./images/avatar/identities/miara.webp",
   },
   {
     id: "deep-tree-echo",
@@ -85,7 +86,7 @@ export const AVATAR_IDENTITIES: readonly AvatarIdentitySpec[] = [
     model: "melody",
     model3Path: IDENTITY_MODEL3_PATHS.melody,
     outfitId: "aria",
-    portrait: "./images/avatar/identities/melody.webp",
+    portrait: "./images/avatar/identities/melody-portrait.webp",
     overlay: SHIPPED_MELODY_ATLAS,
     extraHiddenGroups: ["chestCloth", "sparkle", "hairAccessory"],
     bakedLook: true,
