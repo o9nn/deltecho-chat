@@ -93,3 +93,23 @@ describe("drawableFadeFactor", () => {
     expect(drawableFadeFactor(fade, 0.4)).toBeLessThan(mid);
   });
 });
+
+describe("Deep Tree Echo's own model", () => {
+  it("carries her geometry in her .moc3, so the runtime does not warp again", () => {
+    expect(DEEP_TREE_ECHO_LIKENESS.bakedIntoModel).toBe(true);
+    const miara = readFileSync(
+      join(
+        __dirname,
+        "../../../frontend/static/models/miara/miara_pro_t03.moc3",
+      ),
+    );
+    const own = readFileSync(
+      join(
+        __dirname,
+        "../../../frontend/static/models/deep-tree-echo/deep-tree-echo_t03.moc3",
+      ),
+    );
+    expect(own.length).toBe(miara.length);
+    expect(own.equals(miara)).toBe(false);
+  });
+});

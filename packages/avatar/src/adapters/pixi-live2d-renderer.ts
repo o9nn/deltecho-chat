@@ -1877,6 +1877,8 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         core.setParameterValueById(id, value);
       }
       core.saveParameters?.();
+      // Built into her own model: nothing to carry at runtime.
+      if (likeness.bakedIntoModel) return;
       (this.originalCoreUpdate ?? core.update?.bind(core))?.();
       const count = core.getDrawableCount?.() ?? 0;
       const snapshot: Array<LikenessRestEntry | null> = [];
@@ -1936,7 +1938,7 @@ export class PixiLive2DRenderer implements ICubismRenderer {
         applyMeshDeform(positions, this.deformFigure, profile);
       }
       const likeness = this.identityRig?.likeness;
-      if (likeness) {
+      if (likeness && !likeness.bakedIntoModel) {
         const rest = this.likenessRest?.[index];
         if (rest && rest.rest.length === positions.length) {
           transportLikenessWarp(positions, rest.rest, rest.displacement);

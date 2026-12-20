@@ -28,6 +28,7 @@ export const DEEP_TREE_ECHO_LIKENESS: LikenessProfile = {
     ParamLegR3Z: 0,
   },
   figure: { x: 572.22, y: 167.62, width: 711.47, height: 2009.86 },
+  bakedIntoModel: true,
   warp: {
     centers: [
       [-0.0012, 0.4898],

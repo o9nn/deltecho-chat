@@ -477,6 +477,7 @@ def write_module(cfg: dict, warp: dict, figure: dict) -> None:
         "id": cfg["id"],
         "pose": cfg["restPose"],
         "figure": figure,
+        "bakedIntoModel": bool(cfg.get("bakeIntoModel")),
         "warp": {
             "centers": [rnd(c) for c in warp["centers"]],
             "wx": rnd(warp["wx"]),
@@ -493,6 +494,9 @@ def write_module(cfg: dict, warp: dict, figure: dict) -> None:
     )
     module = PACKAGES / cfg["outModule"]
     module.write_text(text)
+    # The same pose and warp as data, for bake-moc-likeness.cjs to build
+    # her geometry into her own .moc3.
+    (HERE / "likeness" / f"{cfg['id']}.warp.json").write_text(json.dumps(body) + "\n")
     subprocess.run(["npx", "prettier", "--write", str(module)], check=True, capture_output=True, cwd=PACKAGES)
 
 

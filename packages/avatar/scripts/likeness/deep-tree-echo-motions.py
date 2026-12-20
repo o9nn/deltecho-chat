@@ -8,6 +8,10 @@ holds together: head turns within about ±12°, gestures on her right arm
 from the photo when raised. Values are absolute; parameters a motion leaves
 out stay at the rest baseline the renderer saves.
 
+Idle, thinking, talking and the nod's smile come from her own videos:
+video-tracks/*.json hold per-frame parameter tracks extracted with
+MediaPipe face and pose landmarkers (see video-tracks/README.md).
+
 Slots are mapped to gestures by DEEP_TREE_ECHO_IDENTITY_RIG.motions:
 Idle[0] idle, Idle[1] thinking, Tap[0] talking, Tap[1] nod, Tap[2] wave,
 Flic[0] shake, Flic[1] tilt left, Flic[2] tilt right.
@@ -43,7 +47,7 @@ def rest(param: str) -> float:
 
 def motion(duration: float, loop: bool, curves: dict) -> dict:
     """curves: param id -> f(t) giving an absolute value."""
-    steps = max(2, int(round(duration * FPS / 3)))
+    steps = max(2, int(round(duration * FPS)))
     out = []
     segments = points = 0
     for param, fn in curves.items():
@@ -75,12 +79,15 @@ TAU = 2 * math.pi
 
 
 def idle() -> dict:
+    """Her calm listening face from video (talk-close-a 13-19 s: small head
+    drift, real blinks, brows and gaze), looped, over a slow breath and a
+    little body and arm sway."""
     d = 6.0
     s = lambda k, a, ph=0.0: (lambda t: a * math.sin(TAU * k * t / d + ph))  # noqa: E731
+    face = captured("talk-close-a", 13.0, 19.0, loop=True)
+    face.pop("ParamMouthOpenY", None)
     return motion(d, True, {
-        "ParamAngleX": s(1, 2.5),
-        "ParamAngleY": s(2, 1.2, 0.6),
-        "ParamAngleZ": s(1, 2.0, 1.3),
+        **face,
         "ParamBodyAngleX": s(1, 1.5, 0.4),
         "ParamBodyAngleZ": s(1, 1.0, 2.1),
         "ParamBreath": lambda t: 0.5 + 0.5 * math.sin(TAU * 2 * t / d),
@@ -88,37 +95,37 @@ def idle() -> dict:
         "ParamArmL2": lambda t: rest("ParamArmL2") + 2.0 * math.sin(TAU * t / d + 2.0),
     })
 
-
 def thinking() -> dict:
-    d = 4.0
+    """Her look of wonder from video (awe 2-8 s): eyes lift, brows rise,
+    lips part, head settles back."""
+    d = 6.0
     e = lambda t: envelope(t, d, 0.8, 0.9)  # noqa: E731
+    face = captured("awe", 2.0, 8.0, mouth=2.0)
     return motion(d, False, {
-        "ParamAngleX": lambda t: -7 * e(t),
-        "ParamAngleY": lambda t: 7 * e(t),
-        "ParamAngleZ": lambda t: 8 * e(t),
-        "ParamEyeBallX": lambda t: 0.4 * e(t),
-        "ParamEyeBallY": lambda t: 0.6 * e(t),
+        **face,
         "ParamBodyAngleX": lambda t: -2 * e(t),
     })
 
-
 def talking() -> dict:
-    d = 3.0
-    e = lambda t: envelope(t, d, 0.5, 0.6)  # noqa: E731
+    """Her talking face from video (talk-close-a 10-16 s: jaw, head bobs,
+    blinks, brows and gaze as she speaks) with her right hand lifting in
+    a small open gesture."""
+    d = 6.0
+    e = lambda t: envelope(t, d, 0.6, 0.8)  # noqa: E731
+    face = captured("talk-close-a", 10.0, 16.0)
     return motion(d, False, {
-        "ParamAngleX": lambda t: 4 * math.sin(TAU * t / d) * e(t),
-        "ParamAngleY": lambda t: -3 * abs(math.sin(TAU * 2.5 * t / d)) * e(t),
+        **face,
         "ParamBodyAngleX": lambda t: 2 * math.sin(TAU * t / d) * e(t),
         "ParamArmR1": lambda t: rest("ParamArmR1") + 10 * e(t),
-        "ParamArmR2": lambda t: rest("ParamArmR2") + 16 * e(t) * (0.85 + 0.15 * math.sin(TAU * 2 * t / d)),
+        "ParamArmR2": lambda t: rest("ParamArmR2") + 16 * e(t) * (0.85 + 0.15 * math.sin(TAU * 4 * t / d)),
     })
 
-
 def nod() -> dict:
+    """A nod with her own broad smile from video (talk-laugh 5-6.6 s)."""
     d = 1.6
     keys = [(0, 0), (0.35, -10), (0.7, 3), (1.05, -7), (1.6, 0)]
-    return motion(d, False, {"ParamAngleY": lambda t: interp(keys, t)})
-
+    smile = captured("talk-laugh", 5.0, 6.6, params=("ParamMouthForm", "ParamEyeLOpen", "ParamEyeROpen"))
+    return motion(d, False, {"ParamAngleY": lambda t: interp(keys, t), **smile})
 
 def wave() -> dict:
     """Arm lifted out to the side, waving from shoulder and wrist. The elbow
@@ -157,6 +164,70 @@ def interp(keys: list, t: float) -> float:
         if t0 <= t <= t1:
             return v0 + (v1 - v0) * ease((t - t0) / (t1 - t0))
     return keys[-1][1]
+
+
+TRACKS = HERE / "video-tracks"
+FACE_PARAMS = (
+    "ParamAngleX", "ParamAngleY", "ParamAngleZ", "ParamEyeLOpen", "ParamEyeROpen",
+    "ParamMouthOpenY", "ParamMouthForm", "ParamBrowLY", "ParamBrowRY",
+    "ParamEyeBallX", "ParamEyeBallY",
+)
+
+
+def captured(name: str, start: float, end: float, params=FACE_PARAMS, loop: bool = False,
+             head: float = 0.8, mouth: float = 2.5) -> dict:
+    """Curves from her own video (video-tracks/*.json, extracted per frame
+    with MediaPipe face and pose landmarkers), calibrated per clip:
+    head angles relative to the clip's median and scaled, gaze and brows
+    centred on the clip's median, eyes rescaled so her widest is open and
+    her blinks close, jaw scaled up. A looping clip crossfades its last
+    second into its first so it repeats without a jump."""
+    data = json.loads((TRACKS / f"{name}.json").read_text())
+    fps = data["fps"]
+    tracks = data["tracks"]
+    i0, i1 = int(start * fps), int(end * fps)
+    curves = {}
+    for param in params:
+        if param not in tracks:
+            continue
+        whole = tracks[param]
+        vals = whole[i0:i1 + 1]
+        med = sorted(whole)[len(whole) // 2]
+        if param.startswith("ParamAngle"):
+            vals = [head * v for v in vals]
+        elif param.startswith(("ParamEyeBall", "ParamBrow")):
+            vals = [max(-0.8, min(0.8, v - med)) for v in vals]
+        elif param.endswith("Open") and param.startswith("ParamEye"):
+            lo, hi = min(whole), sorted(whole)[int(len(whole) * 0.6)]
+            span = max(hi - lo, 1e-3)
+            vals = [max(0.0, min(1.0, (v - lo) / span)) if lo < 0.6 else 1.0 for v in vals]
+        elif param == "ParamMouthOpenY":
+            vals = [max(0.0, min(1.0, mouth * v)) for v in vals]
+        elif param == "ParamMouthForm":
+            vals = [max(-0.1, min(1.0, v)) for v in vals]
+        if loop:
+            n = len(vals)
+            k = min(fps, n // 3)
+            for j in range(k):
+                w = ease((j + 1) / k)
+                vals[n - k + j] = vals[n - k + j] * (1 - w) + vals[j] * w
+        curves[param] = sample(vals, fps)
+    return curves
+
+
+def sample(vals: list, fps: int):
+    def at(t: float) -> float:
+        x = t * fps
+        i = int(x)
+        if i >= len(vals) - 1:
+            return vals[-1]
+        f = x - i
+        return vals[i] * (1 - f) + vals[i + 1] * f
+    return at
+
+
+def shifted(curves: dict, by: float) -> dict:
+    return {k: (lambda f: (lambda t: f(t + by)))(f) for k, f in curves.items()}
 
 
 GROUPS = {

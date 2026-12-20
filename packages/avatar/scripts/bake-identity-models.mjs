@@ -202,6 +202,38 @@ function bakeDeepTreeEchoTexture() {
   console.log("[bake-identity-models]", result.stdout.trim());
 }
 
+/**
+ * Her own model: the same warp the texture was projected through, built into
+ * her .moc3's mesh keyforms, so the rig moves her real shape directly.
+ */
+function bakeDeepTreeEchoModel(groveDir) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(here, "bake-moc-likeness.cjs"),
+      cubismCore,
+      join(miaraDir, "miara_pro_t03.moc3"),
+      join(here, "likeness/deep-tree-echo.warp.json"),
+      join(groveDir, "deep-tree-echo_t03.moc3"),
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `[bake-identity-models] model bake failed: ${
+        result.stderr || result.stdout
+      }`,
+    );
+  }
+  console.log(
+    "[bake-identity-models]",
+    result.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("[bake-moc-likeness]"))
+      .pop(),
+  );
+}
+
 async function main() {
   if (!existsSync(join(miaraDir, "miara_pro_t03.moc3"))) {
     throw new Error(`Miara model missing under ${miaraDir}`);
@@ -220,6 +252,7 @@ async function main() {
 
   bakeMelodyTexture(melodyDir);
   bakeDeepTreeEchoTexture();
+  bakeDeepTreeEchoModel(groveDir);
 
   if (existsSync(join(melodyDir, "mesh-map.json"))) {
     const tileMap = spawnSync(
@@ -276,7 +309,7 @@ Regenerate the index with \`pnpm --filter=@deltecho/avatar index:mesh-map\`, the
 Complete Live2D model for the Deep Tree Echo identity.
 
 - \`deep-tree-echo_t03.model3.json\` — Deep Tree Echo's Cubism entry
-- \`deep-tree-echo_t03.moc3\` — the Miara mesh and rig
+- \`deep-tree-echo_t03.moc3\` — her own model: the Miara rig with her photo geometry built into the mesh keyforms (\`scripts/bake-moc-likeness.cjs\`)
 - \`mesh-map.json\` — ArtMesh UV-island index for this model
 - \`textures/texture_00.png\` — her reference photo projected through the
   warped rest mesh (\`scripts/likeness/deep-tree-echo.json\`)
