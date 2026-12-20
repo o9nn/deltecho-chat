@@ -97,6 +97,8 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
     { id: "ParamBodyAngleZ", min: -4, max: 4 },
     { id: "ParamBodyAngleX2", min: -4, max: 4 },
     { id: "ParamBodyAngleZ2", min: -4, max: 4 },
+    // A frown pulls Miara's lip corners off her photo lips; smiles are fine.
+    { id: "ParamMouthForm", min: -0.1, max: 1 },
   ],
   // Her photo lids, lashes and eyes fade as she blinks (Miara's closing
   // lids would drag her open eyes down), uncovering the closed
