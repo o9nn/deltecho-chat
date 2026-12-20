@@ -51,6 +51,29 @@ describe("live2d-figure-bounds", () => {
     expect(bounds).toEqual({ x: 200, y: 160, width: 400, height: 840 });
   });
 
+  it("keeps head and feet when many meshes cluster on the torso", () => {
+    const torso = Array.from({ length: 20 }, (_, i) => ({
+      id: `torso${i}`,
+      x: 300 + (i % 4) * 20,
+      y: 500 + (i % 5) * 20,
+      width: 120,
+      height: 140,
+    }));
+    const bounds = measureFigureBounds(
+      [
+        ...torso,
+        { id: "head", x: 320, y: 100, width: 160, height: 220 },
+        { id: "footL", x: 300, y: 1300, width: 80, height: 120 },
+        { id: "footR", x: 420, y: 1300, width: 80, height: 120 },
+        { id: "familiar", x: 20, y: 600, width: 60, height: 60 },
+      ],
+      canvas,
+    );
+    expect(bounds?.y).toBe(100);
+    expect(bounds && bounds.y + bounds.height).toBe(1420);
+    expect(bounds?.x).toBeGreaterThanOrEqual(300);
+  });
+
   it("pads the figure without changing its center", () => {
     const padded = padFigureBounds({ x: 200, y: 200, width: 400, height: 800 });
     expect(padded.width).toBeCloseTo(400 * FIGURE_BOUNDS_PAD);

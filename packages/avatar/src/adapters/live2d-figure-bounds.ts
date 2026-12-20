@@ -78,6 +78,10 @@ function median(values: number[]): number {
 
 /**
  * AABB of the standing figure, excluding canvas-sized scene decoration.
+ *
+ * Vertical extent spans every figure drawable: rigs pack many small meshes
+ * around the torso, so a nearest-to-median cluster drops the head and feet.
+ * Horizontal extent comes from the cluster, which keeps a side familiar out.
  */
 export function measureFigureBounds(
   drawables: DrawableBox[],
@@ -108,9 +112,17 @@ export function measureFigureBounds(
       dist: Math.hypot(center.cx - medianX, center.cy - medianY),
     }))
     .sort((a, b) => a.dist - b.dist);
-  const keep = Math.max(1, Math.ceil(ranked.length * 0.55));
+  const keep = Math.max(1, Math.ceil(ranked.length * 0.8));
   const clustered = ranked.slice(0, keep).map((center) => center.box);
-  return unionBoxes(clustered.length ? clustered : candidates);
+  const horizontal = unionBoxes(clustered.length ? clustered : candidates);
+  const vertical = unionBoxes(candidates);
+  if (!horizontal || !vertical) return horizontal ?? vertical;
+  return {
+    x: horizontal.x,
+    y: vertical.y,
+    width: horizontal.width,
+    height: vertical.height,
+  };
 }
 
 /**

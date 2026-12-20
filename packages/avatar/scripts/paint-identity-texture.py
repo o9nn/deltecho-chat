@@ -185,25 +185,6 @@ def skin_like(rgb: np.ndarray) -> np.ndarray:
     )
 
 
-def chroma_toward(
-    rgb: np.ndarray,
-    mask: np.ndarray,
-    target: tuple[int, int, int],
-    luma_min: float,
-    luma_span: float,
-) -> None:
-    """Keep island shading; compress luma so bright teal cannot wash to white."""
-    if not np.any(mask):
-        return
-    src = rgb[mask].astype(np.float32)
-    luma = src @ LUMA
-    target_arr = np.asarray(target, dtype=np.float32)
-    target_luma = max(float(target_arr @ LUMA), 1.0)
-    out_luma = luma_min + (luma / 255.0) * luma_span
-    recast = (target_arr / target_luma) * out_luma[:, None]
-    rgb[mask] = np.clip(recast, 0, 255).astype(np.uint8)
-
-
 def tint_toward(
     rgb: np.ndarray,
     mask: np.ndarray,
@@ -526,34 +507,9 @@ def paint_melody(
     return painted
 
 
-def grove_recast_character(im: Image.Image, mesh_map: dict) -> None:
-    arr = np.array(im)
-    src = arr[..., :3].copy()
-    drawables = list(mesh_map.get("drawables") or [])
-    owner = assign_owners(arr, drawables)
-    rgb = arr[..., :3]
-    owned = owner >= 0
-    chroma_toward(
-        rgb,
-        owned & ~skin_like(src),
-        (72, 140, 88),
-        50.0,
-        140.0,
-    )
-    im.paste(Image.fromarray(arr, "RGBA"))
-
-
-def paint_grove(official_path: Path, mesh_map_path: Path, dest: Path) -> None:
-    official = Image.open(official_path).convert("RGBA")
-    if mesh_map_path.exists():
-        grove_recast_character(official, json.loads(mesh_map_path.read_text()))
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    official.save(dest, optimize=True)
-
-
 def main() -> None:
     if len(sys.argv) < 2:
-        raise SystemExit("usage: paint-identity-texture.py melody|grove ...")
+        raise SystemExit("usage: paint-identity-texture.py melody ...")
     mode = sys.argv[1]
     if mode == "melody":
         official, still, atlas, mesh_map, dest = map(Path, sys.argv[2:7])
@@ -566,11 +522,6 @@ def main() -> None:
             Path(sys.argv[7]) if len(sys.argv) > 7 else None,
         )
         print(f"{dest.stat().st_size} {painted}")
-        return
-    if mode == "grove":
-        official, mesh_map, dest = map(Path, sys.argv[2:5])
-        paint_grove(official, mesh_map, dest)
-        print(dest.stat().st_size)
         return
     raise SystemExit(f"unknown mode {mode}")
 

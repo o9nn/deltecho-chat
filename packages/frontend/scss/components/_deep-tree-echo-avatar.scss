@@ -39,6 +39,22 @@
       isolation: isolate;
       overflow: hidden;
       contain: layout paint;
+      // Fill the space under the look controls so contain-fit frames the
+      // whole figure instead of tucking the head behind the panel.
+      flex: 1 1 auto;
+      height: auto;
+      min-height: 0;
+    }
+
+    .avatar-look-controls {
+      position: relative;
+      top: auto;
+      left: auto;
+      right: auto;
+      order: -1;
+      flex: 0 0 auto;
+      align-self: stretch;
+      margin: 8px 8px 0;
     }
 
     .live2d-error-overlay {
