@@ -537,7 +537,10 @@
         "ArtMesh51",
         "ArtMesh52",
         "ArtMesh53",
-        "ArtMesh54"
+        "ArtMesh54",
+        "ArtMesh55",
+        "ArtMesh56",
+        "ArtMesh57"
       ],
       "clearOverlays": ["ArtMesh60", "ArtMesh66", "ArtMesh67"]
     }
