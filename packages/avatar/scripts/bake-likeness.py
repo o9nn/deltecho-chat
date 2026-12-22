@@ -493,9 +493,91 @@ def project(cfg: dict, pose: list, warp: dict) -> np.ndarray:
         keep_dark = np.clip((150 - luma) / 60, 0, 1)
         result[ys[dark_only], xs[dark_only], 3] *= keep_dark
 
+    # Irises follow her gaze. Painted from the photo, Miara's tall iris mesh
+    # would carry her lashes and under-eye shadow along with it, so it keeps
+    # only her iris inside the eye opening. Under it, the eye white takes the
+    # sclera where the photo's iris was, so a glance shows no second iris.
+    # Highlight meshes go clear: the photo already has her reflections.
+    for eye in cfg.get("irises", []):
+        opening_img = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(opening_img).polygon([tuple(q) for q in eye["opening"]], fill=255)
+        cx, cy, r = eye["circle"]
+        disk_img = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(disk_img).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+        opening = np.asarray(opening_img, dtype=bool)
+        disk = np.asarray(disk_img, dtype=bool)
+        soft = lambda m: np.asarray(  # noqa: E731
+            Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)),
+            dtype=np.float64,
+        ) / 255
+        texel_ids = tri_ids[tri]
+        iris = texel_ids == eye["iris"]
+        result[ys[iris], xs[iris], 3] *= soft(disk & opening)[fy[iris], fx[iris]]
+        lights = np.isin(texel_ids, eye.get("highlights", []))
+        result[ys[lights], xs[lights], 3] = 0
+        sclera = opening & ~np.asarray(disk_img.filter(ImageFilter.MaxFilter(3)), dtype=bool)
+        ey, ex = np.nonzero(opening)
+        y0, y1, x0, x1 = ey.min() - 2, ey.max() + 3, ex.min() - 2, ex.max() + 3
+        filled = push_pull_fill(photo[y0:y1, x0:x1, :3], sclera[y0:y1, x0:x1])
+        cover = soft(np.asarray(disk_img.filter(ImageFilter.MaxFilter(3)), dtype=bool) & opening)
+        white = (texel_ids == eye["white"]) & (cover[fy, fx] > 0)
+        wy, wx = fy[white], fx[white]
+        w = cover[wy, wx][:, None]
+        result[ys[white], xs[white], :3] = (1 - w) * result[ys[white], xs[white], :3] + w * filled[wy - y0, wx - x0]
+        # Miara's eye white reaches far below her eye opening; a head turn
+        # bends it and smears her under-eye shadow into a streak. Below the
+        # opening it keeps only a small rim, and the skin beneath takes the
+        # photo.
+        rim = int(eye.get("rim", 3))
+        near_img = opening_img.filter(ImageFilter.MaxFilter(2 * rim + 1))
+        # Above the opening the lids rely on it (they clear over it at rest).
+        keep = np.asarray(near_img, dtype=bool) | (np.arange(ph)[:, None] <= cy)
+        near = soft(keep)
+        # Lash meshes keep their dark pixels, and her under-eye shadow is
+        # dark too: below the opening they keep the same rim.
+        own = np.isin(texel_ids, [eye["white"], *eye.get("lashes", [])])
+        result[ys[own], xs[own], 3] *= near[fy[own], fx[own]]
+        footprint_img = Image.new("L", (pw, ph), 0)
+        footprint_draw = ImageDraw.Draw(footprint_img)
+        for t in np.nonzero(tri_ids == eye["white"])[0]:
+            footprint_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+        band = np.asarray(footprint_img, dtype=bool) & (near < 1)
+        # Only the skin beneath: eye, lid and lash meshes keep their own art.
+        eye_meshes = set((cfg.get("lidsClearOver") or {}).get("closedEyes", {}).get("fading", []))
+        eye_meshes |= {eye["white"], eye["iris"], *eye.get("highlights", [])}
+        skin = ~np.isin(texel_ids, sorted(eye_meshes)) & band[fy, fx]
+        result[ys[skin], xs[skin], :3] = photo[fy[skin], fx[skin], :3]
+
+    # Trims: a mesh that reaches past the feature it moves (her lower lip
+    # past the lip into the corner crease) drags what it carries when it
+    # moves. It keeps only the feature's outline, and the skin beneath,
+    # except the feature's own meshes, takes the photo there.
+    for trim in cfg.get("trims", []):
+        outline_img = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(outline_img).polygon([tuple(q) for q in trim["polygon"]], fill=255)
+        within = np.asarray(outline_img.filter(ImageFilter.GaussianBlur(0.8)), dtype=np.float64) / 255
+        texel_ids = tri_ids[tri]
+        own = np.isin(texel_ids, trim["drawables"])
+        result[ys[own], xs[own], 3] *= within[fy[own], fx[own]]
+        footprint_img = Image.new("L", (pw, ph), 0)
+        footprint_draw = ImageDraw.Draw(footprint_img)
+        for t in np.nonzero(np.isin(tri_ids, trim["drawables"]))[0]:
+            footprint_draw.polygon([to_photo(q) for q in warped[t]], fill=255)
+        band = np.asarray(footprint_img, dtype=bool) & (within < 1)
+        skin = ~np.isin(texel_ids, trim.get("keep", trim["drawables"])) & band[fy, fx]
+        result[ys[skin], xs[skin], :3] = photo[fy[skin], fx[skin], :3]
+
     # Mouth interior and teeth keep Miara's art; they only show when it opens.
     keep = np.isin(np.asarray(tri_drawable)[tri], cfg.get("keepOfficial", []))
     result[ys[keep], xs[keep]] = official[ys[keep], xs[keep]]
+    # Miara's anime mouth is a peach tongue and a bright white tooth band;
+    # recolour its shading to the photo's own: a deep, dark mouth and
+    # off-white teeth.
+    for mesh, colour in (cfg.get("mouthColours") or {}).items():
+        own = np.asarray(tri_drawable)[tri] == mesh
+        shade = official[ys[own], xs[own], :3] @ np.array([0.299, 0.587, 0.114]) / 255
+        lo, hi = np.asarray(colour["dark"], float), np.asarray(colour["light"], float)
+        result[ys[own], xs[own], :3] = lo + shade[:, None] * (hi - lo)
     return np.clip(result, 0, 255).astype(np.uint8)
 
 

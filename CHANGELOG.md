@@ -4,6 +4,7 @@
 
 ### Added
 
+- Deep Tree Echo: her eyes and mouth hold together when she glances, smiles or talks — no more dark streak hanging under her left eye, and her open mouth is dark with off-white teeth instead of Miara's peach tongue.
 - Deep Tree Echo: her own model's layers now overlap at their edges (overlap margins), so head turns, hair sway and expressions no longer open faint seams between layers.
 - Deep Tree Echo: her photo likeness now moves with the rig — gestures (idle, thinking, talking, nod, wave, head shake and tilts) keep her face and limbs aligned, and blinking or opening her mouth no longer tears the face.
 - Deep Tree Echo: Miara Live2D outfits are customizable — presets and accessory/color controls change the rendered avatar and persist across sessions.

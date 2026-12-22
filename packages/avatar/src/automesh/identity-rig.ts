@@ -99,6 +99,14 @@ export const DEEP_TREE_ECHO_IDENTITY_RIG: IdentityRig = {
     { id: "ParamBodyAngleZ2", min: -4, max: 4 },
     // A frown pulls Miara's lip corners off her photo lips; smiles are fine.
     { id: "ParamMouthForm", min: -0.1, max: 1 },
+    // Her irises are her photo's: a wide glance slides them out of the eye
+    // opening onto lid and skin, so keep her gaze inside it.
+    { id: "ParamEyeBallX", min: -0.5, max: 0.5 },
+    { id: "ParamEyeBallY", min: -0.3, max: 0.3 },
+    // Wider than her photo stretches Miara's tall eye meshes, which drag
+    // her lash line down over the cheek; blinks still close fully.
+    { id: "ParamEyeLOpen", min: 0, max: 1 },
+    { id: "ParamEyeROpen", min: 0, max: 1 },
     // Her hair is part of the photo: Miara's hair physics swings strands
     // off it and opens their edges, so keep the sway small.
     { id: "ParamHairFront", min: -0.05, max: 0.05 },
