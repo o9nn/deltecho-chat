@@ -79,10 +79,31 @@ describe("avatar identities", () => {
     // The projection pose becomes the parameter baseline.
     expect(rig?.likeness?.pose.ParamArmL2).toBe(-30);
     expect(rig?.likeness?.pose.ParamLegL1X).toBe(0);
-    // Limits only guard against look-at turning the head off the photo.
+    // Limits only keep motion within what the photo shows: each still
+    // reaches its rest value (eyes rest open) and leaves room to move.
+    const rest = (id: string) => (/^ParamEye[LR]Open$/.test(id) ? 1 : 0);
     expect(
-      rig?.parameterLimits?.every((limit) => limit.min < 0 && limit.max > 0),
+      rig?.parameterLimits?.every(
+        (limit) =>
+          limit.min < limit.max &&
+          limit.min <= rest(limit.id) &&
+          limit.max >= rest(limit.id),
+      ),
     ).toBe(true);
+    // Her photo irises stay inside the eye opening, and her eyes open no
+    // wider than the photo (blinks still close fully).
+    const limit = (id: string) =>
+      rig?.parameterLimits?.find((entry) => entry.id === id);
+    expect(limit("ParamEyeBallX")).toEqual({
+      id: "ParamEyeBallX",
+      min: -0.5,
+      max: 0.5,
+    });
+    expect(limit("ParamEyeLOpen")).toEqual({
+      id: "ParamEyeLOpen",
+      min: 0,
+      max: 1,
+    });
     expect(rig?.likeness?.figure.height).toBeGreaterThan(
       rig?.likeness?.figure.width ?? Infinity,
     );
